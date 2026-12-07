@@ -5,22 +5,23 @@ For product scope and local setup, see [README.md](README.md). For the internal 
 ## Core Invariants
 
 - **100% local / client-side** — No backend server or external API calls. User text never leaves the browser, and model assets are fetched strictly from the same origin (`public/bgmtts/`, enforced by `resolveLocalBaseUrl` in `src/tts-engine/worker.ts`).
-- **Strict module boundaries** — Keep all ONNX Runtime, Web Worker, G2P, neural stress, and DSP logic inside `src/tts-engine/` (behind `TtsEngine`), Web Audio scheduling in `src/player.ts` (`StreamPlayer`), and pure DOM rendering in `src/app.ts` (`<tts-app>`). Wire them together only in `src/main.ts`; see [ADR 0001](docs/adr/0001-client-side-onnx-tts-worker-and-static-assets.md) and [ADR 0002](docs/adr/0002-framework-free-web-component-and-vanilla-css.md).
+- **Strict module boundaries** — Keep all ONNX Runtime, Web Worker, G2P, neural stress, and DSP logic inside `src/tts-engine/` (behind `TtsEngine`), Web Audio scheduling in `src/player.ts` (`StreamPlayer`), session orchestration in `src/tts-session.ts` (`TtsSession`, subscribed via `src/hooks/useTtsSession.ts`), and pure UI rendering in `src/components/`. Keep `src/components/` free of runtime `src/tts-engine/` and `src/player.ts` imports (type-only imports allowed); see [ADR 0001](docs/adr/0001-client-side-onnx-tts-worker-and-static-assets.md) and [ADR 0004](docs/adr/0004-react-ui-and-css-modules.md).
 - **Untouched upstream phonemizer** — Keep `src/tts-engine/phonemizer/` unmodified from `bgmtts-demo` (typed via `src/tts-engine/phonemizer.d.ts`) to preserve exact Bulgarian pronunciation and simplify upstream updates.
 
 ## Frontend Conventions
 
-- **Framework-free TypeScript & Web Components** — Use native Custom Elements (`<tts-app>`) and standard DOM APIs with zero UI frameworks. Keep `src/app.ts` free of runtime TTS and Web Audio imports (type-only imports allowed) and communicate with `src/main.ts` through typed `CustomEvent`s and explicit imperative methods; see [ADR 0002](docs/adr/0002-framework-free-web-component-and-vanilla-css.md).
-- **Vanilla modern HTML/CSS** — Prefer native HTML primitives (`<progress>`, semantic landmarks, `hidden`) and modern CSS (custom properties, `display: grid`, `color-scheme: light dark`, `color-mix()`) in `src/style.css`. Avoid CSS frameworks.
+- **Vanilla modern HTML/CSS (Baseline 2026)** — Prefer native HTML primitives (`<progress>`, `popover`, semantic landmarks) and modern CSS (custom properties, `@layer`, `display: grid`, `color-scheme: light dark`, `light-dark()`, `color-mix()`). Avoid CSS frameworks; see [ADR 0004](docs/adr/0004-react-ui-and-css-modules.md).
+- **Component-per-folder & CSS Modules** — Place reusable UI primitives in `src/components/ui/<Name>/` (re-exported from `src/components/ui/index.ts`) and feature components in `src/components/<Name>/`, each with locally scoped `*.module.css` styles. Use `Skeleton` for initial workspace loading and `ToastViewport` (via `src/notifications/`) for errors.
+- **Import aliases** — Use `@/*` (mapped to `src/*`) for cross-directory imports.
 - **Bulgarian UI copy** — Keep all user-facing labels, status updates, hints, and error messages in Bulgarian (`<html lang="bg">`).
 - **Streaming & cancellation discipline** — Keep synthesis sentence-scoped with bounded prefetch, monotonic `playbackGeneration`, and `AbortController` so seeks, stops, and live setting changes never race with in-flight worker runs; see [ADR 0003](docs/adr/0003-sentence-level-streaming-prefetch-and-reader-sync.md).
 
 ## Visual Design
 
-- **Design tokens** — `:root` custom properties in [src/style.css](src/style.css) are the single source of truth for colors, radii, and font stacks; never hardcode colors, radii, or font stacks in component rules.
+- **Design tokens** — [src/styles/tokens.css](src/styles/tokens.css) is the single source of truth for all token values; never hardcode colors, spacing, radii, or font stacks in component CSS.
 - **Look & feel** — Calm, minimalist reading and editing utility: flat layered surfaces separated by crisp borders, a centered reading-width column, and zero decorative clutter.
-- **Color & theme** — Equal-priority light and dark modes driven by `color-scheme: light dark` and `prefers-color-scheme: dark`; neutral surfaces, one muted teal accent for primary actions and active sentence highlights, and the danger tone reserved strictly for errors.
-- **Typography & accessibility** — Native system sans-serif for UI and reading, tabular numerals (`font-variant-numeric: tabular-nums`) for status and text counters, visible `:focus-visible` outlines, keyboard-accessible sentence selection, and ARIA state (`aria-pressed`, `aria-current`, `aria-live`, `role="alert"`).
+- **Color & theme** — Equal-priority light and dark modes driven by `color-scheme: light dark` and `light-dark()`; neutral surfaces, one muted teal accent for primary actions and active sentence highlights, and the danger tone reserved strictly for errors.
+- **Typography & accessibility** — Native system sans-serif for UI and reading, tabular numerals (`font-variant-numeric: tabular-nums`) for status and text counters, visible `:focus-visible` outlines, keyboard-accessible sentence selection, and ARIA state (`aria-pressed`, `aria-current`, `aria-live`, `role="alert"`), respecting `prefers-reduced-motion`.
 
 ## Agent Persona & Workflow
 

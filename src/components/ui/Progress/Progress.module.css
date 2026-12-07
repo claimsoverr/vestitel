@@ -1,0 +1,33 @@
+@layer components {
+  .progress {
+    display: block;
+    inline-size: 100%;
+    block-size: 0.3125rem;
+    border: 0;
+    border-radius: var(--radius-pill);
+    overflow: hidden;
+    appearance: none;
+    background-color: var(--color-border);
+    accent-color: var(--color-accent);
+
+    &::-webkit-progress-bar {
+      background-color: var(--color-border);
+      border-radius: var(--radius-pill);
+    }
+
+    &::-webkit-progress-value {
+      background-color: var(--color-accent);
+      border-radius: var(--radius-pill);
+      transition: inline-size var(--duration-fast) var(--easing-standard);
+
+      @media (prefers-reduced-motion: reduce) {
+        transition: none;
+      }
+    }
+
+    &::-moz-progress-bar {
+      background-color: var(--color-accent);
+      border-radius: var(--radius-pill);
+    }
+  }
+}

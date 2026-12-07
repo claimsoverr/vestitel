@@ -1,3 +1,5 @@
+import { fileURLToPath } from 'node:url';
+import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
 const ISOLATION_HEADERS = {
@@ -7,6 +9,12 @@ const ISOLATION_HEADERS = {
 };
 
 export default defineConfig({
+  plugins: [react()],
+  resolve: {
+    alias: {
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
+    },
+  },
   optimizeDeps: {
     exclude: ['onnxruntime-web/wasm'],
   },

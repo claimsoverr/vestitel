@@ -1,0 +1,10 @@
+@layer components {
+  .wrapper {
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  .settingsCard {
+    padding: var(--space-3) var(--space-4);
+  }
+}

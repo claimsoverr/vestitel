@@ -4,7 +4,7 @@ Date: 2026-12-07
 
 ## Status
 
-Accepted
+Superseded by [0004](0004-react-ui-and-css-modules.md)
 
 ## Context
 

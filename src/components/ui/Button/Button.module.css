@@ -1,0 +1,106 @@
+@layer components {
+  .btn {
+    --btn-bg: var(--color-surface);
+    --btn-fg: var(--color-text);
+    --btn-border: var(--color-border);
+
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    font: inherit;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+    padding-block: var(--space-2);
+    padding-inline: var(--space-4);
+    min-block-size: 2.75rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--btn-border);
+    background-color: var(--btn-bg);
+    color: var(--btn-fg);
+    cursor: pointer;
+    text-decoration: none;
+    transition:
+      background-color var(--duration-fast) var(--easing-standard),
+      border-color var(--duration-fast) var(--easing-standard),
+      color var(--duration-fast) var(--easing-standard),
+      opacity var(--duration-fast) var(--easing-standard);
+
+    @media (pointer: coarse) {
+      min-block-size: 3rem;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+
+    &:hover:not(:disabled) {
+      background-color: var(--color-surface-subtle);
+      border-color: var(--color-accent);
+      color: var(--btn-fg);
+    }
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    &.primary {
+      --btn-bg: var(--color-accent);
+      --btn-border: transparent;
+      --btn-fg: var(--color-accent-contrast);
+
+      &:hover:not(:disabled) {
+        --btn-bg: var(--color-accent-hover);
+        background-color: var(--btn-bg);
+        border-color: transparent;
+        color: var(--btn-fg);
+      }
+    }
+
+    &.danger {
+      --btn-bg: var(--color-danger);
+      --btn-border: transparent;
+      --btn-fg: var(--color-danger-contrast);
+
+      &:hover:not(:disabled) {
+        --btn-bg: var(--color-danger-hover);
+        background-color: var(--btn-bg);
+        border-color: transparent;
+        color: var(--btn-fg);
+      }
+    }
+
+    &.ghost {
+      --btn-bg: transparent;
+      --btn-border: transparent;
+
+      &:hover:not(:disabled) {
+        background-color: var(--color-surface-subtle);
+        border-color: transparent;
+        color: var(--btn-fg);
+      }
+    }
+  }
+
+  .sm {
+    min-block-size: 2.25rem;
+    padding-block: var(--space-1);
+    padding-inline: var(--space-3);
+    font-size: var(--text-xs);
+
+    @media (pointer: coarse) {
+      min-block-size: 2.5rem;
+    }
+  }
+
+  .content {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .fullWidth {
+    inline-size: 100%;
+  }
+}

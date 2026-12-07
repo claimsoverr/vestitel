@@ -22,9 +22,9 @@ Everything runs locally in the browser with no backend server or external API ca
 
 ## Tech Stack
 
-- **UI:** Framework-free TypeScript, native Web Component (`<tts-app>`), Vite
+- **UI:** React 19, TypeScript, CSS Modules, Vite
 - **TTS & Audio:** `onnxruntime-web` (Web Worker), Web Audio API
-- **Styling:** Vanilla modern CSS with automatic light/dark mode
+- **Styling:** Baseline 2026 vanilla CSS with design tokens and automatic light/dark mode
 
 ## Documentation
 

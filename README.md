@@ -26,8 +26,12 @@ Everything runs locally in the browser with no backend server or external API ca
 - **TTS & Audio:** `onnxruntime-web` (Web Worker), Web Audio API
 - **Styling:** Vanilla modern CSS with automatic light/dark mode
 
-## Credits & Architecture
+## Documentation
 
-- Powered by [Glas BG (Brain++)](https://brainplusplus.bg/bg/glas-bg/), with ONNX models, dictionaries, and the vendored G2P/stress phonemizer from [bgmtts-demo](https://huggingface.co/spaces/monydochev/bgmtts-demo).
-- For the internal synthesis pipeline and model replacement guide, see [src/tts-engine/README.md](src/tts-engine/README.md).
-- For architectural decisions and development conventions, see [docs/adr/](docs/adr/0001-client-side-onnx-tts-worker-and-static-assets.md) and [AGENTS.md](AGENTS.md).
+- [src/tts-engine/README.md](src/tts-engine/README.md) — Internal synthesis pipeline and model replacement guide.
+- [docs/adr/](docs/adr/0001-client-side-onnx-tts-worker-and-static-assets.md) — Architecture Decision Records (ADRs).
+- [AGENTS.md](AGENTS.md) — Core invariants, conventions, and workflow.
+
+## Credits
+
+Powered by [Glas BG (Brain++)](https://brainplusplus.bg/bg/glas-bg/), with ONNX models, dictionaries, and the vendored G2P/stress phonemizer from [bgmtts-demo](https://huggingface.co/spaces/monydochev/bgmtts-demo).

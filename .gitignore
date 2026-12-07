@@ -2,7 +2,3 @@ node_modules
 dist
 .DS_Store
 *.local
-public/bgmtts/g2p/en_bg.tsv.gz
-public/bgmtts/models/mv5000/text.int8.onnx
-public/bgmtts/models/mv5000/decoder.int8.onnx
-public/bgmtts/stress/small.onnx.part00

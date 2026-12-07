@@ -356,7 +356,7 @@ app.addEventListener('tts-settings-change', (event) => {
 async function init(): Promise<void> {
   syncControls();
   try {
-    engine = await TtsEngine.load('/bgmtts', {
+    engine = await TtsEngine.load(`${import.meta.env.BASE_URL}bgmtts`, {
       onStatus: ({ message, progress }) => {
         app.setModelStatus(message, progress);
       },

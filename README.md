@@ -74,4 +74,3 @@ To upgrade to a newer `bgmtts` release or test another compatible model folder:
 
 1. Drop the new model files into `public/bgmtts/` (or a new folder such as `public/bgmtts-v2/`).
 2. If you used a new folder name, update the path passed to `TtsEngine.load('/bgmtts-v2')` in `src/app.ts`.
-3. Note: the 4 large model binaries (`en_bg.tsv.gz`, `text.int8.onnx`, `decoder.int8.onnx`, `small.onnx.part00`) are listed in `.gitignore` so they aren't committed to git.

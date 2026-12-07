@@ -1,76 +1,33 @@
 # vestitel
 
-Minimalist, local-only Bulgarian text-to-speech web application running 100% in the browser (no server).
+Minimalist, local-only Bulgarian text-to-speech web application running 100% in the browser (no server), powered by `onnxruntime-web` and [Glas BG (Brain++)](https://brainplusplus.bg/bg/glas-bg/).
 
-It is powered by `onnxruntime-web` and [Glas BG (Brain++)](https://brainplusplus.bg/bg/glas-bg/), which provides high-quality Bulgarian TTS and accurate pronunciation directly on the client side.
-
-## Getting started
+## Getting Started
 
 ```bash
 npm install
 npm run dev
 ```
 
-## Project Structure
+## Features & Text Markup
 
-The ONNX models and dictionaries (`public/bgmtts/`) as well as the G2P/stress phonemizer (`src/tts-engine/phonemizer/`) are taken from [bgmtts-demo](https://huggingface.co/spaces/monydochev/bgmtts-demo).
+- **Sentence-level streaming & Reader mode** — Starts speaking immediately with live sentence highlighting, click-to-jump navigation, pause/resume, and speed control (`0.75×`–`2.5×`).
+- **Voice switching** — Switch voices inline with `[жена]` / `[мъж]` (or `[woman]` / `[man]`).
+- **Word stress** — Optional neural word-stress prediction for ambiguous Bulgarian words, plus manual stress by typing `+` before any vowel (e.g. `+а` → `а́`).
+- **English words** — Wrap inline English words in `[en]...[/en]` for Bulgarian phonetic pronunciation.
 
-```text
-vestitel/
-├── public/bgmtts/                 # Raw model data (served statically over HTTP, never bundled)
-│   ├── g2p/                       # Bulgarian number/acronym/English normalization dictionaries
-│   ├── models/mv5000/             # Voice ONNX models (text.int8.onnx, decoder.int8.onnx, voices.json)
-│   └── stress/                    # Neural word-stress ONNX model + WordPiece vocab
-├── src/
-│   ├── tts-engine/                # Self-contained TTS abstraction module
-│   │   ├── index.ts               # Public API (TtsEngine)
-│   │   ├── worker.ts              # Background Web Worker running ONNX inference & DSP
-│   │   ├── text.ts                # Voice tags and sentence chunking
-│   │   ├── dsp.ts                 # Silence trimming, pause fitting, WSOLA speed stretching
-│   │   ├── types.ts               # Public TypeScript types & worker message protocol
-│   │   ├── phonemizer.d.ts        # Type declarations for phonemizer/
-│   │   └── phonemizer/            # Untouched third-party G2P & stress JS from bgmtts-demo
-│   ├── app.ts                     # Pure UI <tts-app> Web Component (zero TTS/audio imports)
-│   ├── player.ts                  # Web Audio streaming player (play / pause / resume / stop)
-│   ├── main.ts                    # Entry point wiring <tts-app> to TtsEngine & StreamPlayer
-│   └── style.css                  # Minimal CSS with automatic light/dark mode
-├── vite.config.ts                 # COOP/COEP headers for multi-threaded WASM
-└── package.json
-```
+## Privacy
 
-### Why `src/tts-engine/` and `public/bgmtts/` are separate
+Everything runs locally in the browser with no backend server or external API calls. User text never leaves the device, and model assets are loaded strictly from the same origin.
 
-- `public/bgmtts/` holds **data** (~30 MB of ONNX weights and dictionaries) that the browser fetches at runtime.
-- `src/tts-engine/` holds **code** that Vite compiles and runs inside a Web Worker. Keeping them separate means you can swap or upgrade the model in `public/bgmtts/` without touching app or engine logic.
+## Tech Stack
 
-### Why `phonemizer/` lives inside `src/tts-engine/`
+- **UI:** Framework-free TypeScript, native Web Component (`<tts-app>`), Vite
+- **TTS & Audio:** `onnxruntime-web` (Web Worker), Web Audio API
+- **Styling:** Vanilla modern CSS with automatic light/dark mode
 
-Neural TTS models do not read raw Bulgarian text (`"В 14:30 ч. билетът е 25 лв."`). They only accept **IPA phonetic symbols with stress marks** converted into numeric token IDs.
+## Credits & Architecture
 
-`src/tts-engine/phonemizer/` contains the original, unmodified JavaScript files from `bgmtts-demo` that bridge raw text and the ONNX models:
-
-- `g2p/normalize.js`, `g2p/text.js`, `g2p/lexicon.js`: Expand numbers, dates, times, Roman numerals, units, acronyms, and `[en]...[/en]` English words into spoken Bulgarian.
-- `g2p/g2p_bg.js`: Converts Bulgarian words to IPA phonemes (including voicing assimilation and palatalization).
-- `stress.js`: Prepares WordPiece and vowel-position tensors for the neural stress ONNX model and inserts predicted stress marks.
-
-Keeping `phonemizer/` untouched inside `src/tts-engine/` preserves exact model pronunciation while hiding all G2P/ONNX complexity behind `TtsEngine`.
-
-### How the `bgmtts` Model Works
-
-For each synthesis request, `src/tts-engine/worker.ts` runs this pipeline off the main thread:
-
-1. **Voice Tag Splitting**: Splits text on `[жена]` / `[мъж]` (or `[woman]` / `[man]`) to assign a speaker per segment.
-2. **Neural Word Stress (optional)**: When enabled, `stress/small.onnx.part00` (~18 MB, loaded lazily on first use) predicts stressed vowels for ambiguous words and homographs. You can also force manual stress anywhere by typing `+` before a vowel (e.g. `+а` → `а́`).
-3. **Text-to-IPA (G2P)**: `phonemizer/` normalizes text and converts each sentence into IPA symbol IDs (`models/symbols.json`).
-4. **Two-Stage ONNX Inference (`models/mv5000/`)**:
-   - `text.int8.onnx` (~2 MB) encodes IPA tokens + voice ID and predicts phoneme durations.
-   - `decoder.int8.onnx` (~9.8 MB) generates a 24 kHz mono PCM waveform (`Float32Array`).
-5. **Post-Processing (`dsp.ts`)**: Trims leading/trailing silence, adds natural punctuation pauses, and applies WSOLA time-stretching for speeds above `1.2×`.
-6. **Zero-Copy Streaming**: Transfers each sentence's PCM buffer to the main thread for immediate playback while remaining sentences continue synthesizing.
-
-### Upgrading or Replacing the Model
-
-To upgrade to a newer `bgmtts` release or test another compatible model folder:
-
-1. Drop the new model files into `public/bgmtts/` (or a new folder such as `public/bgmtts-v2/`).
-2. If you used a new folder name, update the path passed to `TtsEngine.load('/bgmtts-v2')` in `src/app.ts`.
+- Powered by [Glas BG (Brain++)](https://brainplusplus.bg/bg/glas-bg/), with ONNX models, dictionaries, and the vendored G2P/stress phonemizer from [bgmtts-demo](https://huggingface.co/spaces/monydochev/bgmtts-demo).
+- For the internal synthesis pipeline and model replacement guide, see [src/tts-engine/README.md](src/tts-engine/README.md).
+- For architectural decisions and development conventions, see [docs/adr/](docs/adr/0001-client-side-onnx-tts-worker-and-static-assets.md) and [AGENTS.md](AGENTS.md).

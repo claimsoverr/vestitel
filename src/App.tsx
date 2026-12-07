@@ -1,17 +1,36 @@
 import { useEffect, useRef } from "react";
-import { PlaybackControls } from "@/components/PlaybackControls";
-import { PlaybackStatus } from "@/components/PlaybackStatus";
+import { flushSync } from "react-dom";
+import { AudioDock, SPEED_PRESETS } from "@/components/AudioDock";
+import { StudioHeader } from "@/components/StudioHeader";
 import { TextWorkspace } from "@/components/TextWorkspace";
-import { Progress } from "@/components/ui";
-import { WorkspaceSkeleton } from "@/components/WorkspaceSkeleton";
 import { useTtsSession } from "@/hooks/useTtsSession";
 import { useNotifications } from "@/notifications";
+import type { UiMode } from "@/tts-session";
 import styles from "./App.module.css";
+
+function transitionMode(action: () => void, afterFocus: () => void): void {
+  const prefersReducedMotion = window.matchMedia(
+    "(prefers-reduced-motion: reduce)",
+  ).matches;
+  const startTransition = document.startViewTransition?.bind(document);
+
+  if (!startTransition || prefersReducedMotion) {
+    flushSync(action);
+    requestAnimationFrame(afterFocus);
+    return;
+  }
+
+  const transition = startTransition(() => {
+    flushSync(action);
+  });
+  void transition.finished.finally(afterFocus);
+}
 
 export function App() {
   const { snapshot, session } = useTtsSession();
-  const { notifyError } = useNotifications();
+  const { notifyError, notifyInfo, notifySuccess } = useNotifications();
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const readerRegionRef = useRef<HTMLDivElement | null>(null);
   const lastErrorIdRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -39,70 +58,169 @@ export function App() {
     }
   }, [snapshot.errorEvent, snapshot.mode, notifyError, session]);
 
+  const handleModeChange = (nextMode: UiMode) => {
+    if (nextMode === snapshot.mode) {
+      return;
+    }
+
+    if (nextMode === "reader" && snapshot.document.sentences.length === 0) {
+      session.setMode("reader");
+      return;
+    }
+
+    transitionMode(
+      () => {
+        session.setMode(nextMode);
+      },
+      () => {
+        if (nextMode === "edit") {
+          textareaRef.current?.focus();
+        } else {
+          readerRegionRef.current?.focus({ preventScroll: true });
+        }
+      },
+    );
+  };
+
+  const handleEditSentence = (index: number) => {
+    transitionMode(
+      () => {
+        session.editSentence(index);
+      },
+      () => {
+        textareaRef.current?.focus();
+      },
+    );
+  };
+
+  const handleClearWithUndo = (previousText: string) => {
+    session.setText("");
+    textareaRef.current?.focus();
+    notifyInfo("Текстът е изчистен.", {
+      action: {
+        label: "Върни",
+        onClick: () => {
+          session.setText(previousText);
+          requestAnimationFrame(() => {
+            textareaRef.current?.focus();
+          });
+        },
+      },
+    });
+  };
+
+  const handleSpeedStep = (delta: -1 | 1) => {
+    const idx = SPEED_PRESETS.indexOf(
+      snapshot.settings.speed as (typeof SPEED_PRESETS)[number],
+    );
+    const currentIdx = idx === -1 ? 2 : idx;
+    const nextIdx = Math.max(
+      0,
+      Math.min(SPEED_PRESETS.length - 1, currentIdx + delta),
+    );
+    session.updateSettings({ speed: SPEED_PRESETS[nextIdx] });
+  };
+
+  const handleExportWav = async () => {
+    const result = await session.exportWav();
+    if (!result) {
+      return;
+    }
+
+    const url = URL.createObjectURL(result.blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = result.filename;
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => {
+      URL.revokeObjectURL(url);
+    }, 1000);
+
+    notifySuccess("WAV аудиото е изтеглено.");
+  };
+
   return (
-    <main className={styles.page}>
-      <header className={styles.header}>
-        <div className={styles.headerTop}>
-          <h1 className={styles.title}>Вестител</h1>
-          {snapshot.modelStatus ? (
-            <span className={styles.modelStatus}>
-              {snapshot.modelStatus.message}
-            </span>
-          ) : null}
-        </div>
-        {snapshot.modelStatus ? (
-          <Progress
-            value={snapshot.modelStatus.progress}
-            max={1}
-            aria-label={snapshot.modelStatus.message}
-          />
-        ) : null}
-      </header>
+    <div className={styles.page}>
+      <StudioHeader
+        mode={snapshot.mode}
+        canOpenReader={snapshot.document.sentences.length > 0}
+        onModeChange={handleModeChange}
+      />
 
-      {snapshot.modelPhase === "loading" ? <WorkspaceSkeleton /> : null}
+      <main className={styles.mainContent}>
+        <TextWorkspace
+          mode={snapshot.mode}
+          text={snapshot.text}
+          document={snapshot.document}
+          speed={snapshot.settings.speed}
+          activeSentence={snapshot.activeSentence}
+          cursorSentenceIndex={snapshot.cursorSentenceIndex}
+          pendingEditorSelection={snapshot.pendingEditorSelection}
+          isPaused={snapshot.controls.isPaused}
+          textareaRef={textareaRef}
+          readerRegionRef={readerRegionRef}
+          onTextChange={(nextText) => {
+            session.setText(nextText);
+          }}
+          onClearWithUndo={handleClearWithUndo}
+          onClearBookmark={() => {
+            session.clearResumeBookmark();
+          }}
+          onClipboardError={(message) => {
+            notifyError(message);
+          }}
+          onSynthesize={() => {
+            session.synthesize();
+          }}
+          onTogglePlay={() => {
+            session.togglePlay();
+          }}
+          onStepSentence={(delta) => {
+            session.stepSentence(delta);
+          }}
+          onSpeedStep={handleSpeedStep}
+          onSelectSentence={(index) => {
+            session.selectSentence(index);
+          }}
+          onEditSentence={handleEditSentence}
+        />
+      </main>
 
-      {snapshot.modelPhase === "ready" ? (
-        <div className={styles.workspace}>
-          <TextWorkspace
-            mode={snapshot.mode}
-            text={snapshot.text}
-            document={snapshot.document}
-            activeSentence={snapshot.activeSentence}
-            textareaRef={textareaRef}
-            onTextChange={(nextText) => session.setText(nextText)}
-            onModeChange={(nextMode) => {
-              session.setMode(nextMode);
-            }}
-            onSynthesize={() => {
-              session.synthesize();
-            }}
-            onSelectSentence={(index) => {
-              session.selectSentence(index);
-            }}
-          />
-
-          <PlaybackControls
-            controls={snapshot.controls}
-            settings={snapshot.settings}
-            availableVoices={snapshot.availableVoices}
-            onSynthesize={() => {
-              session.synthesize();
-            }}
-            onTogglePause={() => {
-              session.togglePause();
-            }}
-            onStop={() => {
-              session.stop();
-            }}
-            onSettingsChange={(partial) => {
-              session.updateSettings(partial);
-            }}
-          />
-
-          <PlaybackStatus run={snapshot.run} />
-        </div>
-      ) : null}
-    </main>
+      <AudioDock
+        modelPhase={snapshot.modelPhase}
+        modelStatus={snapshot.modelStatus}
+        controls={snapshot.controls}
+        settings={snapshot.settings}
+        availableVoices={snapshot.availableVoices}
+        run={snapshot.run}
+        exportState={snapshot.exportState}
+        sentenceCount={snapshot.document.sentences.length}
+        cursorSentenceIndex={snapshot.cursorSentenceIndex}
+        onTogglePlay={() => {
+          session.togglePlay();
+        }}
+        onRetryInit={() => {
+          session.retryInit();
+        }}
+        onStop={() => {
+          session.stop();
+        }}
+        onStepSentence={(delta) => {
+          session.stepSentence(delta);
+        }}
+        onSettingsChange={(partial) => {
+          session.updateSettings(partial);
+        }}
+        onExportWav={() => {
+          void handleExportWav();
+        }}
+        onCancelExport={() => {
+          session.cancelExport();
+        }}
+      />
+    </div>
   );
 }
 

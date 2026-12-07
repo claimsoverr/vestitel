@@ -161,3 +161,69 @@ export function splitIntoSentences(text: string): string[] {
 
   return sentences;
 }
+
+export interface TextSpan {
+  start: number;
+  end: number;
+}
+
+export function findSentenceSpanInRawText(
+  rawText: string,
+  sentences: readonly ReaderSentence[],
+  targetIndex: number
+): TextSpan | null {
+  if (targetIndex < 0 || targetIndex >= sentences.length || rawText.length === 0) {
+    return null;
+  }
+
+  const searchableRaw = rawText.replace(BRACKET_ANNOTATION_RE, (token) => {
+    if (EN_TAG_EXACT_RE.test(token)) {
+      return token;
+    }
+    return ' '.repeat(token.length);
+  });
+
+  let searchFrom = 0;
+
+  for (let i = 0; i <= targetIndex; i++) {
+    const sentence = sentences[i];
+    const tokens = sentence.synthText.trim().split(/\s+/).filter(Boolean);
+
+    if (tokens.length === 0) {
+      if (i === targetIndex) {
+        return { start: searchFrom, end: searchFrom };
+      }
+      continue;
+    }
+
+    const firstPos = searchableRaw.indexOf(tokens[0], searchFrom);
+    if (firstPos === -1) {
+      if (i === targetIndex) {
+        const fallbackStart = searchableRaw.indexOf(sentence.displayText, searchFrom);
+        if (fallbackStart !== -1) {
+          return {
+            start: fallbackStart,
+            end: fallbackStart + sentence.displayText.length,
+          };
+        }
+        return null;
+      }
+      continue;
+    }
+
+    let cursor = firstPos + tokens[0].length;
+    for (let t = 1; t < tokens.length; t++) {
+      const nextPos = searchableRaw.indexOf(tokens[t], cursor);
+      if (nextPos !== -1) {
+        cursor = nextPos + tokens[t].length;
+      }
+    }
+
+    if (i === targetIndex) {
+      return { start: firstPos, end: cursor };
+    }
+    searchFrom = cursor;
+  }
+
+  return null;
+}

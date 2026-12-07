@@ -1,0 +1,273 @@
+@layer components {
+  .header {
+    container-type: inline-size;
+    view-transition-name: studio-header;
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding-block-end: var(--space-3);
+    border-block-end: 1px solid var(--color-border-subtle);
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-inline-size: 0;
+  }
+
+  .logo {
+    color: var(--color-accent);
+    flex-shrink: 0;
+
+    @container (inline-size < 28rem) {
+      inline-size: 1.5rem;
+      block-size: 1.5rem;
+    }
+  }
+
+  .title {
+    font-size: clamp(1.125rem, 1rem + 0.5vi, 1.35rem);
+    font-weight: var(--weight-semibold);
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    white-space: nowrap;
+
+    @container (inline-size < 28rem) {
+      font-size: 1.0625rem;
+    }
+  }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-inline-start: auto;
+    flex-shrink: 0;
+  }
+
+  .modeSwitch {
+    display: inline-flex;
+    padding: 2px;
+    background-color: var(--color-surface-subtle);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-pill);
+  }
+
+  .modeButton {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--color-text-muted);
+    font: inherit;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    line-height: 1.2;
+    min-block-size: 2rem;
+    padding-block: var(--space-1);
+    padding-inline: var(--space-3);
+    border-radius: var(--radius-pill);
+    cursor: pointer;
+
+    @media (pointer: coarse) {
+      min-block-size: 2.5rem;
+    }
+
+    @container (inline-size < 28rem) {
+      padding-inline: var(--space-2);
+    }
+
+    @container (inline-size < 23rem) {
+      & svg {
+        display: none;
+      }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      transition:
+        background-color var(--duration-fast) var(--easing-standard),
+        color var(--duration-fast) var(--easing-standard),
+        border-color var(--duration-fast) var(--easing-standard);
+    }
+
+    @media (hover: hover) {
+      &:hover {
+        color: var(--color-text);
+      }
+    }
+
+    &[aria-pressed="true"] {
+      background-color: var(--color-surface);
+      color: var(--color-text);
+      border-color: var(--color-border);
+    }
+
+    &[aria-disabled="true"] {
+      opacity: 0.55;
+    }
+  }
+
+  .appearanceButton {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-block-size: 2.25rem;
+    padding-block: var(--space-1);
+    padding-inline: var(--space-3);
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--color-border);
+    background-color: var(--color-surface);
+    color: var(--color-text);
+    font: inherit;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    cursor: pointer;
+
+    @media (pointer: coarse) {
+      min-block-size: 2.75rem;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      transition:
+        background-color var(--duration-fast) var(--easing-standard),
+        border-color var(--duration-fast) var(--easing-standard);
+    }
+
+    @media (hover: hover) {
+      &:hover {
+        background-color: var(--color-surface-subtle);
+        border-color: var(--color-accent);
+      }
+    }
+  }
+
+  .appearanceLabel {
+    @container (inline-size < 28rem) {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+
+  .popover[popover] {
+    padding: var(--space-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    background-color: var(--color-surface);
+    color: var(--color-text);
+    box-shadow: var(--shadow-floating);
+    inline-size: min(20rem, calc(100vi - var(--space-6)));
+    max-inline-size: calc(100vi - var(--space-6));
+
+    &:is(:popover-open, .\:popover-open) {
+      display: grid;
+      gap: var(--space-4);
+    }
+  }
+
+  @supports (position-area: block-end) {
+    .popover[popover] {
+      inset: auto;
+      margin: 0;
+      margin-block-start: var(--space-2);
+      position-area: block-end span-inline-start;
+      position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    }
+  }
+
+  @media (width < 36rem) {
+    .popover[popover] {
+      position: fixed;
+      inset: auto 0 0 0;
+      position-area: none;
+      position-try-fallbacks: none;
+      inline-size: 100%;
+      max-inline-size: 100%;
+      margin: 0;
+      border-inline: 0;
+      border-block-end: 0;
+      border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+      padding-block-end: calc(var(--space-5) + env(safe-area-inset-bottom, 0px));
+
+      &::backdrop {
+        background-color: var(--color-backdrop);
+      }
+    }
+  }
+
+  .popoverSection {
+    display: grid;
+    gap: var(--space-2);
+  }
+
+  .popoverHeading {
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    color: var(--color-text-muted);
+    letter-spacing: 0.02em;
+  }
+
+  .segmented {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--color-border);
+    background-color: var(--color-surface-subtle);
+  }
+
+  .segmentBtn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    min-block-size: 2.25rem;
+    padding-block: var(--space-1);
+    padding-inline: var(--space-2);
+    border: 1px solid transparent;
+    border-radius: calc(var(--radius-md) - 2px);
+    background: transparent;
+    color: var(--color-text-muted);
+    font: inherit;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    cursor: pointer;
+
+    @media (pointer: coarse) {
+      min-block-size: 2.75rem;
+    }
+
+    @media (hover: hover) {
+      &:hover {
+        color: var(--color-text);
+      }
+    }
+
+    &[aria-pressed="true"] {
+      background-color: var(--color-surface);
+      color: var(--color-text);
+      border-color: var(--color-border);
+    }
+  }
+
+  .sampleSans {
+    font-family: var(--font-sans);
+    font-weight: var(--weight-semibold);
+  }
+
+  .sampleSerif {
+    font-family: var(--font-serif);
+    font-weight: var(--weight-semibold);
+  }
+}

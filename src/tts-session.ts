@@ -1,12 +1,20 @@
 import { StreamPlayer } from './player';
 import {
+  encodeWavPcm16,
+  findSentenceSpanInRawText,
   parseDocument,
   TtsEngine,
   type ParsedDocument,
+  type TextSpan,
   type VoiceId,
 } from './tts-engine';
 
 const MAX_PREFETCH = 3;
+
+const EMPTY_DOCUMENT: ParsedDocument = {
+  sentences: [],
+  paragraphCount: 0,
+};
 
 export type UiMode = 'edit' | 'reader';
 
@@ -30,16 +38,28 @@ export interface ActiveSentenceState {
   scrollSeq: number;
 }
 
+export interface PendingEditorSelection extends TextSpan {
+  seq: number;
+}
+
+export interface ExportState {
+  current: number;
+  total: number;
+}
+
 export interface ControlsState {
   isReady: boolean;
   isSynthesizing: boolean;
   isStreaming: boolean;
   isPaused: boolean;
+  isExporting: boolean;
+  canStepBackward: boolean;
+  canStepForward: boolean;
 }
 
 export interface SessionErrorEvent {
   id: number;
-  kind: 'model-load' | 'validation' | 'synthesize';
+  kind: 'model-load' | 'validation' | 'synthesize' | 'export';
   message: string;
 }
 
@@ -49,10 +69,13 @@ export interface TtsSessionSnapshot {
   availableVoices: readonly VoiceId[];
   mode: UiMode;
   text: string;
-  document: ParsedDocument | null;
+  document: ParsedDocument;
   settings: UiSettings;
   activeSentence: ActiveSentenceState | null;
+  cursorSentenceIndex: number | null;
+  pendingEditorSelection: PendingEditorSelection | null;
   run: RunState | null;
+  exportState: ExportState | null;
   controls: ControlsState;
   errorEvent: SessionErrorEvent | null;
 }
@@ -61,7 +84,11 @@ function getSettingsKey(settings: UiSettings): string {
   return `${settings.voice}|${settings.speed}`;
 }
 
-function formatSentenceStatus(index: number, total: number, paused: boolean): string {
+function formatSentenceStatus(
+  index: number,
+  total: number,
+  paused: boolean,
+): string {
   const stateLabel = paused ? 'на пауза' : 'свири…';
   return `Изречение ${index + 1} от ${total} · ${stateLabel}`;
 }
@@ -72,7 +99,8 @@ export class TtsSession {
   private baseUrl = '/';
   private initPromise: Promise<void> | null = null;
   private abortController: AbortController | null = null;
-  private currentDoc: ParsedDocument | null = null;
+  private exportAbortController: AbortController | null = null;
+  private currentDoc: ParsedDocument = EMPTY_DOCUMENT;
   private currentDocKey = '';
   private cacheKey = '';
   private readonly audioCache = new Map<
@@ -81,27 +109,35 @@ export class TtsSession {
   >();
   private playbackGeneration = 0;
   private activeSentenceIndex: number | null = null;
+  private cursorSentenceIndex: number | null = null;
   private activeSettingsKey = '';
   private pendingResumeIndex: number | null = null;
   private errorSeq = 0;
   private scrollSeq = 0;
+  private selectionSeq = 0;
   private readonly listeners = new Set<() => void>();
 
   private snapshot: TtsSessionSnapshot = {
     modelPhase: 'loading',
-    modelStatus: { message: 'Зареждам…', progress: 0 },
+    modelStatus: { message: 'Зареждам гласовия модел…', progress: 0 },
     availableVoices: ['woman'],
     mode: 'edit',
     text: '',
-    document: null,
+    document: EMPTY_DOCUMENT,
     settings: { voice: 'woman', speed: 1 },
     activeSentence: null,
+    cursorSentenceIndex: null,
+    pendingEditorSelection: null,
     run: null,
+    exportState: null,
     controls: {
       isReady: false,
       isSynthesizing: false,
       isStreaming: false,
       isPaused: false,
+      isExporting: false,
+      canStepBackward: false,
+      canStepForward: false,
     },
     errorEvent: null,
   };
@@ -114,6 +150,7 @@ export class TtsSession {
     this.player.onActiveSentenceChange = (index) => {
       if (index !== null) {
         this.activeSentenceIndex = index;
+        this.cursorSentenceIndex = index;
       }
 
       const activeSentence: ActiveSentenceState | null =
@@ -126,7 +163,7 @@ export class TtsSession {
           : null;
 
       let nextRun = this.snapshot.run;
-      if (index !== null && this.currentDoc) {
+      if (index !== null && this.currentDoc.sentences.length > 0) {
         nextRun = {
           message: formatSentenceStatus(
             index,
@@ -141,16 +178,20 @@ export class TtsSession {
 
       this.updateSnapshot({
         activeSentence,
+        cursorSentenceIndex: this.cursorSentenceIndex,
         run: nextRun,
+        controls: this.computeControls(),
       });
     };
 
     this.player.onComplete = () => {
       this.pendingResumeIndex = null;
       this.activeSentenceIndex = null;
+      this.cursorSentenceIndex = null;
       this.activeSettingsKey = '';
       this.updateSnapshot({
         activeSentence: null,
+        cursorSentenceIndex: null,
         run: { message: 'Готово', indeterminate: false },
         controls: this.computeControls(),
       });
@@ -176,7 +217,7 @@ export class TtsSession {
 
     this.updateSnapshot({
       modelPhase: 'loading',
-      modelStatus: { message: 'Зареждам…', progress: 0 },
+      modelStatus: { message: 'Зареждам гласовия модел…', progress: 0 },
       errorEvent: null,
       controls: this.computeControls(),
     });
@@ -201,13 +242,23 @@ export class TtsSession {
     this.activeSentenceIndex = null;
     this.activeSettingsKey = '';
     this.audioCache.clear();
-    this.currentDoc = null;
-    this.currentDocKey = '';
     this.cacheKey = '';
+
+    const doc = this.ensureDocument(nextText, this.snapshot.settings.voice);
+    if (doc.sentences.length === 0) {
+      this.cursorSentenceIndex = null;
+    } else if (this.cursorSentenceIndex !== null) {
+      this.cursorSentenceIndex = Math.min(
+        this.cursorSentenceIndex,
+        doc.sentences.length - 1,
+      );
+    }
 
     this.updateSnapshot({
       text: nextText,
-      document: null,
+      document: doc,
+      cursorSentenceIndex: this.cursorSentenceIndex,
+      controls: this.computeControls(),
     });
   }
 
@@ -216,19 +267,43 @@ export class TtsSession {
       return true;
     }
 
-    if (mode === 'edit') {
-      this.stopPlayback(null);
-      this.updateSnapshot({ mode: 'edit' });
-      return true;
-    }
-
     const doc = this.ensureDocument(
       this.snapshot.text,
       this.snapshot.settings.voice,
     );
-    if (!doc || doc.sentences.length === 0) {
+
+    if (mode === 'edit') {
+      const keepIndex = this.activeSentenceIndex ?? this.cursorSentenceIndex;
+      this.stopPlayback(null, keepIndex !== null);
+      this.cursorSentenceIndex =
+        keepIndex !== null && doc.sentences.length > 0
+          ? Math.max(0, Math.min(keepIndex, doc.sentences.length - 1))
+          : null;
+
+      const span =
+        this.cursorSentenceIndex !== null
+          ? findSentenceSpanInRawText(
+              this.snapshot.text,
+              doc.sentences,
+              this.cursorSentenceIndex,
+            )
+          : null;
+
       this.updateSnapshot({
-        errorEvent: this.makeError('validation', 'Въведете текст за синтез.'),
+        mode: 'edit',
+        document: doc,
+        cursorSentenceIndex: this.cursorSentenceIndex,
+        pendingEditorSelection: span
+          ? { ...span, seq: ++this.selectionSeq }
+          : null,
+        controls: this.computeControls(),
+      });
+      return true;
+    }
+
+    if (doc.sentences.length === 0) {
+      this.updateSnapshot({
+        errorEvent: this.makeError('validation', 'Въведете текст за четене.'),
       });
       return false;
     }
@@ -236,6 +311,7 @@ export class TtsSession {
     this.updateSnapshot({
       mode: 'reader',
       document: doc,
+      controls: this.computeControls(),
     });
     return true;
   }
@@ -251,6 +327,117 @@ export class TtsSession {
 
     void this.playFrom(0, this.snapshot.text, this.snapshot.settings);
     return true;
+  }
+
+  restart(): boolean {
+    return this.synthesize();
+  }
+
+  togglePlay(): void {
+    if (this.snapshot.modelPhase === 'error') {
+      this.retryInit();
+      return;
+    }
+
+    if (!this.engine) {
+      return;
+    }
+
+    if (this.player.isActive || this.pendingResumeIndex !== null) {
+      this.togglePause();
+      return;
+    }
+
+    if (this.abortController !== null) {
+      this.stop();
+      return;
+    }
+
+    const trimmed = this.snapshot.text.trim();
+    if (trimmed.length === 0) {
+      this.updateSnapshot({
+        errorEvent: this.makeError('validation', 'Въведете текст за синтез.'),
+      });
+      return;
+    }
+
+    const startIndex = this.cursorSentenceIndex ?? 0;
+    void this.playFrom(startIndex, this.snapshot.text, this.snapshot.settings);
+  }
+
+  stepSentence(delta: -1 | 1): void {
+    const doc = this.ensureDocument(
+      this.snapshot.text,
+      this.snapshot.settings.voice,
+    );
+    if (doc.sentences.length === 0) {
+      return;
+    }
+
+    const base =
+      this.activeSentenceIndex ??
+      this.cursorSentenceIndex ??
+      (delta > 0 ? -1 : 0);
+    const nextIndex = base + delta;
+    if (nextIndex < 0 || nextIndex >= doc.sentences.length) {
+      return;
+    }
+
+    if (this.engine) {
+      void this.playFrom(nextIndex, this.snapshot.text, this.snapshot.settings);
+      return;
+    }
+
+    this.cursorSentenceIndex = nextIndex;
+    this.updateSnapshot({
+      cursorSentenceIndex: nextIndex,
+      controls: this.computeControls(),
+    });
+  }
+
+  editSentence(index: number): void {
+    const doc = this.ensureDocument(
+      this.snapshot.text,
+      this.snapshot.settings.voice,
+    );
+    if (doc.sentences.length === 0) {
+      this.setMode('edit');
+      return;
+    }
+
+    const clamped = Math.max(0, Math.min(index, doc.sentences.length - 1));
+    this.cursorSentenceIndex = clamped;
+    this.stopPlayback(null, true);
+
+    const span = findSentenceSpanInRawText(
+      this.snapshot.text,
+      doc.sentences,
+      clamped,
+    );
+
+    this.updateSnapshot({
+      mode: 'edit',
+      document: doc,
+      cursorSentenceIndex: clamped,
+      pendingEditorSelection: span
+        ? { ...span, seq: ++this.selectionSeq }
+        : null,
+      controls: this.computeControls(),
+    });
+  }
+
+  clearResumeBookmark(): void {
+    if (this.player.isActive || this.abortController !== null) {
+      return;
+    }
+    if (this.cursorSentenceIndex === null) {
+      return;
+    }
+    this.cursorSentenceIndex = null;
+    this.updateSnapshot({
+      cursorSentenceIndex: null,
+      controls: this.computeControls(),
+    });
   }
 
   selectSentence(index: number): void {
@@ -278,7 +465,7 @@ export class TtsSession {
       : this.player.pause();
     void toggleAction.then(() => {
       const idx = this.player.currentSentenceIndex;
-      if (idx !== null && this.currentDoc) {
+      if (idx !== null && this.currentDoc.sentences.length > 0) {
         this.updateSnapshot({
           run: {
             message: formatSentenceStatus(
@@ -297,7 +484,7 @@ export class TtsSession {
   }
 
   stop(): void {
-    this.stopPlayback('Спряно');
+    this.stopPlayback('Спряно', false);
   }
 
   updateSettings(partial: Partial<UiSettings>): void {
@@ -312,8 +499,130 @@ export class TtsSession {
     const speed = Number.isFinite(rawSpeed) && rawSpeed > 0 ? rawSpeed : 1;
 
     const nextSettings: UiSettings = { voice, speed };
-    this.updateSnapshot({ settings: nextSettings });
+    const doc = this.ensureDocument(this.snapshot.text, nextSettings.voice);
+    this.updateSnapshot({
+      settings: nextSettings,
+      document: doc,
+      controls: this.computeControls(),
+    });
     this.applyLiveSettings(nextSettings);
+  }
+
+  async exportWav(): Promise<{ blob: Blob; filename: string } | null> {
+    if (!this.engine || this.exportAbortController) {
+      return null;
+    }
+
+    const rawText = this.snapshot.text;
+    const settings = this.snapshot.settings;
+    const doc = this.ensureDocument(rawText, settings.voice);
+
+    if (doc.sentences.length === 0) {
+      this.updateSnapshot({
+        errorEvent: this.makeError('validation', 'Въведете текст за експорт.'),
+      });
+      return null;
+    }
+
+    const controller = new AbortController();
+    this.exportAbortController = controller;
+    const expectedCacheKey = `${getSettingsKey(settings)}\0${rawText}`;
+    const total = doc.sentences.length;
+    const chunks: Float32Array[] = [];
+    let sampleRate = 24000;
+
+    this.updateSnapshot({
+      exportState: { current: 0, total },
+      controls: this.computeControls(),
+    });
+
+    try {
+      for (let i = 0; i < total; i++) {
+        if (controller.signal.aborted) {
+          return null;
+        }
+
+        this.updateSnapshot({
+          exportState: { current: i + 1, total },
+        });
+
+        const canUseCache =
+          this.cacheKey === expectedCacheKey && this.audioCache.has(i);
+        if (canUseCache) {
+          const cached = this.audioCache.get(i);
+          if (cached) {
+            sampleRate = cached.sampleRate;
+            chunks.push(cached.pcm);
+            continue;
+          }
+        }
+
+        const item = doc.sentences[i];
+        const result = await this.engine.synthesizeOne(item.synthText, {
+          voice: item.voice,
+          speed: settings.speed,
+          useStress: true,
+          signal: controller.signal,
+        });
+
+        if (controller.signal.aborted || !result) {
+          return null;
+        }
+
+        sampleRate = result.sampleRate;
+        chunks.push(result.pcm);
+
+        if (
+          this.snapshot.text === rawText &&
+          getSettingsKey(this.snapshot.settings) === getSettingsKey(settings)
+        ) {
+          if (this.cacheKey === '') {
+            this.cacheKey = expectedCacheKey;
+          }
+          if (this.cacheKey === expectedCacheKey) {
+            this.audioCache.set(i, {
+              pcm: result.pcm,
+              sampleRate: result.sampleRate,
+            });
+          }
+        }
+      }
+
+      const blob = encodeWavPcm16(chunks, sampleRate);
+      return { blob, filename: 'vestitel-audio.wav' };
+    } catch (error) {
+      if (controller.signal.aborted) {
+        return null;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      this.updateSnapshot({
+        errorEvent: this.makeError(
+          'export',
+          `Грешка при експорт на WAV: ${message}`,
+        ),
+      });
+      return null;
+    } finally {
+      if (this.exportAbortController === controller) {
+        this.exportAbortController = null;
+      }
+      this.updateSnapshot({
+        exportState: null,
+        controls: this.computeControls(),
+      });
+    }
+  }
+
+  cancelExport(): void {
+    if (!this.exportAbortController) {
+      return;
+    }
+    this.exportAbortController.abort();
+    this.exportAbortController = null;
+    this.updateSnapshot({
+      exportState: null,
+      controls: this.computeControls(),
+    });
   }
 
   private async loadEngine(baseUrl: string): Promise<void> {
@@ -345,11 +654,13 @@ export class TtsSession {
       const voices = loadedEngine.voices;
       const constrainedVoice: VoiceId =
         voices.length < 2 ? 'woman' : this.snapshot.settings.voice;
+      const doc = this.ensureDocument(this.snapshot.text, constrainedVoice);
 
       this.updateSnapshot({
         modelPhase: 'ready',
         modelStatus: null,
         availableVoices: voices,
+        document: doc,
         settings: {
           ...this.snapshot.settings,
           voice: constrainedVoice,
@@ -377,9 +688,9 @@ export class TtsSession {
   private ensureDocument(
     rawText: string,
     defaultVoice: VoiceId,
-  ): ParsedDocument | null {
+  ): ParsedDocument {
     const nextDocKey = `${defaultVoice}\0${rawText}`;
-    if (nextDocKey !== this.currentDocKey || !this.currentDoc) {
+    if (nextDocKey !== this.currentDocKey) {
       this.currentDoc = parseDocument(rawText, defaultVoice);
       this.currentDocKey = nextDocKey;
     }
@@ -396,7 +707,7 @@ export class TtsSession {
     }
 
     const doc = this.ensureDocument(rawText, settings.voice);
-    if (!doc || doc.sentences.length === 0) {
+    if (doc.sentences.length === 0) {
       this.updateSnapshot({
         errorEvent: this.makeError('validation', 'Въведете текст за синтез.'),
       });
@@ -412,6 +723,7 @@ export class TtsSession {
 
     this.pendingResumeIndex = null;
     this.activeSentenceIndex = start;
+    this.cursorSentenceIndex = start;
     this.activeSettingsKey = getSettingsKey(settings);
 
     const gen = ++this.playbackGeneration;
@@ -425,6 +737,7 @@ export class TtsSession {
     this.updateSnapshot({
       mode: 'reader',
       document: doc,
+      cursorSentenceIndex: start,
       activeSentence: isUncachedStart
         ? {
             index: start,
@@ -530,9 +843,12 @@ export class TtsSession {
     }
   }
 
-  private stopPlayback(runLabel: string | null): void {
+  private stopPlayback(runLabel: string | null, preserveCursor: boolean): void {
     this.pendingResumeIndex = null;
     this.activeSentenceIndex = null;
+    if (!preserveCursor) {
+      this.cursorSentenceIndex = null;
+    }
     this.activeSettingsKey = '';
     this.playbackGeneration++;
     this.abortController?.abort();
@@ -541,6 +857,7 @@ export class TtsSession {
 
     this.updateSnapshot({
       activeSentence: null,
+      cursorSentenceIndex: this.cursorSentenceIndex,
       run: runLabel ? { message: runLabel, indeterminate: false } : null,
       controls: this.computeControls(),
     });
@@ -571,20 +888,22 @@ export class TtsSession {
       this.player.stop();
       this.pendingResumeIndex = resumeIdx;
       this.activeSentenceIndex = resumeIdx;
+      this.cursorSentenceIndex = resumeIdx;
       this.activeSettingsKey = nextKey;
 
-      const runState: RunState | null = this.currentDoc
-        ? {
-            message: formatSentenceStatus(
-              resumeIdx,
-              this.currentDoc.sentences.length,
-              true,
-            ),
-            current: resumeIdx + 1,
-            total: this.currentDoc.sentences.length,
-            indeterminate: false,
-          }
-        : this.snapshot.run;
+      const runState: RunState | null =
+        this.currentDoc.sentences.length > 0
+          ? {
+              message: formatSentenceStatus(
+                resumeIdx,
+                this.currentDoc.sentences.length,
+                true,
+              ),
+              current: resumeIdx + 1,
+              total: this.currentDoc.sentences.length,
+              indeterminate: false,
+            }
+          : this.snapshot.run;
 
       this.updateSnapshot({
         activeSentence: {
@@ -592,6 +911,7 @@ export class TtsSession {
           loading: false,
           scrollSeq: this.scrollSeq,
         },
+        cursorSentenceIndex: resumeIdx,
         run: runState,
         controls: this.computeControls(),
       });
@@ -606,11 +926,18 @@ export class TtsSession {
   }
 
   private computeControls(): ControlsState {
+    const total = this.currentDoc.sentences.length;
+    const backBase = this.activeSentenceIndex ?? this.cursorSentenceIndex ?? 0;
+    const fwdBase = this.activeSentenceIndex ?? this.cursorSentenceIndex ?? -1;
+
     return {
       isReady: this.engine !== null,
       isSynthesizing: this.abortController !== null,
       isStreaming: this.player.isActive || this.pendingResumeIndex !== null,
       isPaused: this.player.isPaused || this.pendingResumeIndex !== null,
+      isExporting: this.exportAbortController !== null,
+      canStepBackward: total > 0 && backBase - 1 >= 0,
+      canStepForward: total > 0 && fwdBase + 1 < total,
     };
   }
 

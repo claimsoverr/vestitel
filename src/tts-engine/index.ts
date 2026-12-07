@@ -11,7 +11,9 @@ import type {
   WorkerRequest,
 } from './types';
 
-export { parseDocument } from './text';
+export { findSentenceSpanInRawText, parseDocument } from './text';
+export type { TextSpan } from './text';
+export { encodeWavPcm16 } from './wav';
 export type {
   AudioChunk,
   GeneratedAudio,

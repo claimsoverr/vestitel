@@ -1,40 +1,27 @@
 @layer components {
   .page {
+    min-block-size: 100dvb;
     max-inline-size: var(--container-max);
     margin-inline: auto;
-    padding-block: clamp(var(--space-5), 4vi, var(--space-8)) var(--space-12);
-    padding-inline: clamp(var(--space-4), 3vi, var(--space-5));
-    display: grid;
-    gap: var(--space-4);
-  }
-
-  .header {
-    display: grid;
-    gap: var(--space-2);
-  }
-
-  .headerTop {
+    padding-block: clamp(var(--space-3), 3vi, var(--space-6))
+      calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+    padding-inline: clamp(var(--space-3), 3vi, var(--space-5));
     display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-2) var(--space-4);
+    flex-direction: column;
+    gap: clamp(var(--space-3), 2.5vi, var(--space-6));
+
+    @media (width < 36rem) {
+      padding-block-end: 0;
+    }
   }
 
-  .title {
-    font-size: 1.35rem;
-    font-weight: var(--weight-semibold);
-    letter-spacing: -0.015em;
-  }
+  .mainContent {
+    view-transition-name: workspace;
+    flex: 1 0 auto;
+    padding-block-end: var(--space-8);
 
-  .modelStatus {
-    font-size: var(--text-sm);
-    color: var(--color-text-muted);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .workspace {
-    display: grid;
-    gap: var(--space-4);
+    @media (width < 36rem) {
+      padding-block-end: var(--space-4);
+    }
   }
 }

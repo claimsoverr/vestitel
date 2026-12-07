@@ -1,1 +1,0 @@
-export { WorkspaceSkeleton } from "./WorkspaceSkeleton";

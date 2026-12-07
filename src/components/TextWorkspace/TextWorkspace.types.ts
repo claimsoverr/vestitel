@@ -1,15 +1,30 @@
 import type { RefObject } from "react";
 import type { ParsedDocument } from "@/tts-engine";
-import type { ActiveSentenceState, UiMode } from "@/tts-session";
+import type {
+  ActiveSentenceState,
+  PendingEditorSelection,
+  UiMode,
+} from "@/tts-session";
 
 export interface TextWorkspaceProps {
   mode: UiMode;
   text: string;
-  document: ParsedDocument | null;
+  document: ParsedDocument;
+  speed: number;
   activeSentence: ActiveSentenceState | null;
-  textareaRef?: RefObject<HTMLTextAreaElement | null>;
+  cursorSentenceIndex: number | null;
+  pendingEditorSelection: PendingEditorSelection | null;
+  isPaused: boolean;
+  textareaRef: RefObject<HTMLTextAreaElement | null>;
+  readerRegionRef: RefObject<HTMLDivElement | null>;
   onTextChange: (nextText: string) => void;
-  onModeChange: (mode: UiMode) => void;
+  onClearWithUndo: (previousText: string) => void;
+  onClearBookmark: () => void;
+  onClipboardError: (message: string) => void;
   onSynthesize: () => void;
+  onTogglePlay: () => void;
+  onStepSentence: (delta: -1 | 1) => void;
+  onSpeedStep: (delta: -1 | 1) => void;
   onSelectSentence: (index: number) => void;
+  onEditSentence: (index: number) => void;
 }

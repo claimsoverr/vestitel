@@ -85,7 +85,7 @@ export class TtsAppElement extends HTMLElement {
       <main class="app">
         <header class="header">
           <div class="header-top">
-            <h1>Български глас</h1>
+            <h1>Вестител</h1>
             <span id="model-status" class="model-status">Зареждам…</span>
           </div>
           <progress id="model-progress" class="model-progress" max="1" value="0"></progress>

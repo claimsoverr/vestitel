@@ -35,7 +35,7 @@ let activeSettingsKey = '';
 let pendingResumeIndex: number | null = null;
 
 function getSettingsKey(settings: UiSettings): string {
-  return `${settings.voice}|${settings.speed}|${settings.useStress}`;
+  return `${settings.voice}|${settings.speed}`;
 }
 
 function syncControls(): void {
@@ -63,20 +63,6 @@ function ensureDocument(rawText: string, defaultVoice: VoiceId): ParsedDocument 
 function formatSentenceStatus(index: number, total: number, paused: boolean): string {
   const stateLabel = paused ? 'на пауза' : 'свири…';
   return `Изречение ${index + 1} от ${total} · ${stateLabel}`;
-}
-
-async function preloadStress(): Promise<void> {
-  if (!engine) {
-    return;
-  }
-  try {
-    await engine.preloadStress();
-    app.setModelStatus('Готово');
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    app.setModelStatus('Готово');
-    app.showError(`Моделът за ударения не се зареди: ${message}`);
-  }
 }
 
 async function playFrom(
@@ -118,7 +104,7 @@ async function playFrom(
 
   if (!audioCache.has(start)) {
     app.setActiveSentence(start, { loading: true, scroll: true });
-    app.setRun(settings.useStress ? 'Поставям ударения…' : 'Синтезирам…');
+    app.setRun('Поставям ударения…');
   }
 
   await player.start();
@@ -143,7 +129,7 @@ async function playFrom(
       const result = await engine.synthesizeOne(item.synthText, {
         voice: item.voice,
         speed: settings.speed,
-        useStress: settings.useStress,
+        useStress: true,
         signal: controller.signal,
         onPhase: (phase) => {
           if (gen !== playbackGeneration || controller.signal.aborted) {
@@ -346,31 +332,35 @@ app.addEventListener('tts-stop', () => {
 
 app.addEventListener('tts-settings-change', (event) => {
   const customEvent = event as CustomEvent<UiSettings>;
-  const settings = customEvent.detail;
-  if (settings.useStress && engine) {
-    void preloadStress();
-  }
-  applyLiveSettings(settings);
+  applyLiveSettings(customEvent.detail);
 });
 
 async function init(): Promise<void> {
   syncControls();
+  let voiceModelLoaded = false;
+  let loadedEngine: TtsEngine | null = null;
   try {
-    engine = await TtsEngine.load(`${import.meta.env.BASE_URL}bgmtts`, {
+    loadedEngine = await TtsEngine.load(`${import.meta.env.BASE_URL}bgmtts`, {
       onStatus: ({ message, progress }) => {
-        app.setModelStatus(message, progress);
+        let mappedProgress: number | undefined;
+        if (progress !== undefined) {
+          mappedProgress = voiceModelLoaded
+            ? 0.42 + progress * 0.58
+            : progress * 0.42;
+        }
+        app.setModelStatus(message, mappedProgress);
       },
     });
+    voiceModelLoaded = true;
+    await loadedEngine.preloadStress();
+    engine = loadedEngine;
     app.setModelReady(engine.voices);
     syncControls();
-
-    if (app.getSettings().useStress) {
-      void preloadStress();
-    }
   } catch (error) {
+    loadedEngine?.dispose();
+    engine = null;
     const message = error instanceof Error ? error.message : String(error);
-    app.setModelStatus(`Грешка при зареждане: ${message}`, undefined, true);
-    app.showError(message);
+    app.setModelError(`Грешка при зареждане: ${message}`);
   }
 }
 

@@ -13,7 +13,7 @@ npm run dev
 
 - **Sentence-level streaming & Reader mode** — Starts speaking immediately with live sentence highlighting, click-to-jump navigation, pause/resume, and speed control (`0.75×`–`2.5×`).
 - **Voice switching** — Switch voices inline with `[жена]` / `[мъж]` (or `[woman]` / `[man]`).
-- **Word stress** — Optional neural word-stress prediction for ambiguous Bulgarian words, plus manual stress by typing `+` before any vowel (e.g. `+а` → `а́`).
+- **Word stress** — Automatic neural word-stress prediction for ambiguous Bulgarian words, plus manual stress by typing `+` before any vowel (e.g. `+а` → `а́`).
 - **English words** — Wrap inline English words in `[en]...[/en]` for Bulgarian phonetic pronunciation.
 
 ## Privacy

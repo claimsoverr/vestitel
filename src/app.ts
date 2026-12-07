@@ -5,7 +5,6 @@ export type UiMode = 'edit' | 'reader';
 export interface UiSettings {
   voice: VoiceId;
   speed: number;
-  useStress: boolean;
 }
 
 export interface UiControlsState {
@@ -56,6 +55,7 @@ export class TtsAppElement extends HTMLElement {
   private activeSentenceIndex: number | null = null;
   private sentenceEls = new Map<number, HTMLElement>();
 
+  private workspaceEl!: HTMLElement;
   private modelStatusEl!: HTMLElement;
   private modelProgressEl!: HTMLProgressElement;
   private textareaEl!: HTMLTextAreaElement;
@@ -69,7 +69,6 @@ export class TtsAppElement extends HTMLElement {
   private stopBtn!: HTMLButtonElement;
   private voiceSelect!: HTMLSelectElement;
   private speedSelect!: HTMLSelectElement;
-  private stressCheckbox!: HTMLInputElement;
   private runCardEl!: HTMLElement;
   private runStatusEl!: HTMLElement;
   private runProgressEl!: HTMLProgressElement;
@@ -91,74 +90,72 @@ export class TtsAppElement extends HTMLElement {
           <progress id="model-progress" class="model-progress" max="1" value="0"></progress>
         </header>
 
-        <section class="card editor-card">
-          <div class="editor-toolbar">
-            <div class="mode-switch" role="group" aria-label="Режим на текста">
-              <button type="button" class="mode-btn is-active" data-mode="edit" aria-pressed="true">Редактор</button>
-              <button type="button" class="mode-btn" data-mode="reader" aria-pressed="false">Четец</button>
+        <div class="workspace" hidden>
+          <section class="card editor-card">
+            <div class="editor-toolbar">
+              <div class="mode-switch" role="group" aria-label="Режим на текста">
+                <button type="button" class="mode-btn is-active" data-mode="edit" aria-pressed="true">Редактор</button>
+                <button type="button" class="mode-btn" data-mode="reader" aria-pressed="false">Четец</button>
+              </div>
             </div>
-          </div>
-          <textarea
-            class="text-input"
-            aria-label="Текст за синтез"
-            placeholder="Въведете или поставете дълъг текст на български…"
-          ></textarea>
-          <div class="reader-view" role="region" aria-label="Четец" hidden></div>
-          <div class="editor-footer">
-            <span class="hint">${EDIT_HINT_HTML}</span>
-            <span class="stats" aria-live="polite">0 думи · 0 знака</span>
-          </div>
-        </section>
+            <textarea
+              class="text-input"
+              aria-label="Текст за синтез"
+              placeholder="Въведете или поставете дълъг текст на български…"
+            ></textarea>
+            <div class="reader-view" role="region" aria-label="Четец" hidden></div>
+            <div class="editor-footer">
+              <span class="hint">${EDIT_HINT_HTML}</span>
+              <span class="stats" aria-live="polite">0 думи · 0 знака</span>
+            </div>
+          </section>
 
-        <section class="controls-wrapper">
-          <div class="controls-bar">
-            <button type="button" class="btn btn-primary" data-action="synth" disabled>Зарежда се…</button>
-            <button type="button" class="btn btn-secondary" data-action="pause" disabled>Пауза</button>
-            <button type="button" class="btn btn-secondary" data-action="stop" disabled>Спри</button>
-          </div>
+          <section class="controls-wrapper">
+            <div class="controls-bar">
+              <button type="button" class="btn btn-primary" data-action="synth" disabled>Зарежда се…</button>
+              <button type="button" class="btn btn-secondary" data-action="pause" disabled>Пауза</button>
+              <button type="button" class="btn btn-secondary" data-action="stop" disabled>Спри</button>
+            </div>
 
-          <div class="settings-bar">
-            <label class="setting-field">
-              <span>Глас</span>
-              <select data-setting="voice" disabled>
-                <option value="woman">Женски</option>
-                <option value="man">Мъжки</option>
-              </select>
-            </label>
+            <div class="settings-bar">
+              <label class="setting-field">
+                <span>Глас</span>
+                <select data-setting="voice" disabled>
+                  <option value="woman">Женски</option>
+                  <option value="man">Мъжки</option>
+                </select>
+              </label>
 
-            <label class="setting-field">
-              <span>Скорост</span>
-              <select data-setting="speed">
-                <option value="0.75">0,75×</option>
-                <option value="0.9">0,9×</option>
-                <option value="1" selected>1,0×</option>
-                <option value="1.1">1,1×</option>
-                <option value="1.25">1,25×</option>
-                <option value="1.5">1,5×</option>
-                <option value="1.75">1,75×</option>
-                <option value="2">2,0×</option>
-                <option value="2.5">2,5×</option>
-              </select>
-            </label>
+              <label class="setting-field">
+                <span>Скорост</span>
+                <select data-setting="speed">
+                  <option value="0.75">0,75×</option>
+                  <option value="0.9">0,9×</option>
+                  <option value="1" selected>1,0×</option>
+                  <option value="1.1">1,1×</option>
+                  <option value="1.25">1,25×</option>
+                  <option value="1.5">1,5×</option>
+                  <option value="1.75">1,75×</option>
+                  <option value="2">2,0×</option>
+                  <option value="2.5">2,5×</option>
+                </select>
+              </label>
+            </div>
+          </section>
 
-            <label class="setting-check">
-              <input type="checkbox" data-setting="stress" checked>
-              <span>Невронни ударения (+18 MB)</span>
-            </label>
-          </div>
-        </section>
-
-        <section class="card player-card" hidden>
-          <div class="player-header">
-            <span class="run-status"></span>
-          </div>
-          <progress class="run-progress" max="1" value="0"></progress>
-        </section>
+          <section class="card player-card" hidden>
+            <div class="player-header">
+              <span class="run-status"></span>
+            </div>
+            <progress class="run-progress" max="1" value="0"></progress>
+          </section>
+        </div>
 
         <p id="error-banner" class="error-banner" role="alert" hidden></p>
       </main>
     `;
 
+    this.workspaceEl = this.querySelector('.workspace') as HTMLElement;
     this.modelStatusEl = this.querySelector('#model-status') as HTMLElement;
     this.modelProgressEl = this.querySelector('#model-progress') as HTMLProgressElement;
     this.textareaEl = this.querySelector('.text-input') as HTMLTextAreaElement;
@@ -172,7 +169,6 @@ export class TtsAppElement extends HTMLElement {
     this.stopBtn = this.querySelector('[data-action="stop"]') as HTMLButtonElement;
     this.voiceSelect = this.querySelector('[data-setting="voice"]') as HTMLSelectElement;
     this.speedSelect = this.querySelector('[data-setting="speed"]') as HTMLSelectElement;
-    this.stressCheckbox = this.querySelector('[data-setting="stress"]') as HTMLInputElement;
     this.runCardEl = this.querySelector('.player-card') as HTMLElement;
     this.runStatusEl = this.querySelector('.run-status') as HTMLElement;
     this.runProgressEl = this.querySelector('.run-progress') as HTMLProgressElement;
@@ -285,13 +281,18 @@ export class TtsAppElement extends HTMLElement {
     return {
       voice,
       speed,
-      useStress: this.stressCheckbox.checked,
     };
   }
 
-  setModelStatus(message: string, progress?: number, isError = false): void {
+  setModelStatus(message: string | null, progress?: number): void {
+    if (!message) {
+      this.modelStatusEl.textContent = '';
+      this.modelStatusEl.hidden = true;
+      this.modelProgressEl.hidden = true;
+      return;
+    }
+    this.modelStatusEl.hidden = false;
     this.modelStatusEl.textContent = message;
-    this.modelStatusEl.classList.toggle('is-error', isError);
     if (progress === undefined) {
       this.modelProgressEl.hidden = true;
     } else {
@@ -301,12 +302,20 @@ export class TtsAppElement extends HTMLElement {
   }
 
   setModelReady(voices: VoiceId[]): void {
-    this.setModelStatus('Готово');
+    this.setModelStatus(null);
+    this.showError(null);
+    this.workspaceEl.hidden = false;
     const singleVoice = voices.length < 2;
     this.voiceSelect.disabled = singleVoice;
     if (singleVoice) {
       this.voiceSelect.value = 'woman';
     }
+  }
+
+  setModelError(message: string): void {
+    this.workspaceEl.hidden = true;
+    this.setModelStatus(null);
+    this.showError(message);
   }
 
   setControlsState(state: UiControlsState): void {
@@ -466,7 +475,6 @@ export class TtsAppElement extends HTMLElement {
 
     this.voiceSelect.addEventListener('change', emitSettings);
     this.speedSelect.addEventListener('change', emitSettings);
-    this.stressCheckbox.addEventListener('change', emitSettings);
   }
 
   private emitSynthesize(): void {

@@ -65,6 +65,11 @@ tts-app {
   gap: 16px;
 }
 
+.workspace {
+  display: grid;
+  gap: 16px;
+}
+
 .header {
   display: grid;
   gap: 8px;
@@ -89,10 +94,6 @@ tts-app {
   font-size: 0.875rem;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
-}
-
-.model-status.is-error {
-  color: var(--danger);
 }
 
 .model-progress,
@@ -339,8 +340,7 @@ tts-app {
   border-radius: var(--radius);
 }
 
-.setting-field,
-.setting-check {
+.setting-field {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -355,12 +355,6 @@ tts-app {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 5px 10px;
-}
-
-.setting-check input[type="checkbox"] {
-  accent-color: var(--accent);
-  width: 16px;
-  height: 16px;
 }
 
 .player-card {

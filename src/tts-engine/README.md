@@ -7,7 +7,7 @@ Self-contained client-side Bulgarian TTS engine behind `TtsEngine`. For architec
 For each synthesis request, `text.ts` parses the document and [worker.ts](worker.ts) runs inference off the main thread:
 
 1. **Document & voice-tag parsing (`text.ts`)** — Splits text into paragraphs and indexed sentences (`Intl.Segmenter('bg')` with Bulgarian abbreviation merging) and assigns per-segment voices from `[жена]` / `[мъж]` tags while preserving `[en]...[/en]`.
-2. **Neural word stress (optional, `phonemizer/stress.js`)** — Lazily loads `public/bgmtts/stress/` on first use to predict stressed vowels for ambiguous words and homographs.
+2. **Neural word stress (`phonemizer/stress.js`)** — Loads `public/bgmtts/stress/` (preloaded on app startup via `preloadStress()` or lazily on first stressed synthesis) to predict stressed vowels for ambiguous words and homographs.
 3. **Text-to-IPA G2P (`phonemizer/g2p/`)** — Normalizes numbers, dates, times, Roman numerals, units, acronyms, and `[en]...[/en]` segments, then converts Bulgarian words to IPA symbol IDs (`models/symbols.json`).
 4. **Two-stage ONNX inference (`public/bgmtts/models/mv5000/`)** — `text.int8.onnx` encodes IPA tokens + voice ID and predicts phoneme durations; `decoder.int8.onnx` synthesizes a 24 kHz mono PCM waveform (`Float32Array`).
 5. **Post-processing (`dsp.ts`)** — Trims silence, adds punctuation-aware sentence pauses (`fitSentencePause`), and applies WSOLA time-stretching (`timeStretchWsola`) for speeds above `1.2×`.

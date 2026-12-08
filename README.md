@@ -9,13 +9,19 @@ npm install
 npm run dev
 ```
 
-## Features & Text Markup
+## Features
 
-- **Zero-wait editorial canvas & Reader mode** — Responsive, mobile-first layout built for phones and desktops alike: type or paste immediately while the voice model loads in the background, and switch smoothly between the borderless editor and Spotlight Reader with live sentence highlighting, visual speaker turns, click-to-jump navigation, double-tap/double-click edit-in-place, pause/resume, sentence stepping (`←`/`→`), and speed control (`0.75×`–`2.5×`).
-- **Voice switching** — Switch voices inline with `[жена]` / `[мъж]` (or `[woman]` / `[man]`), or insert tags directly from the editor toolbar.
-- **Word stress** — Automatic neural word-stress prediction for ambiguous Bulgarian words, plus manual stress via the clickable vowel bar in the editor or by typing `+` before any vowel (e.g. `+а` → `а́`).
-- **English words** — Regular Latin words are pronounced in English automatically; select Latin text and use `Английско четене` (`[en]...[/en]`) to bypass Bulgarian normalization for Roman numerals or acronyms.
-- **Customizable reading & local WAV export** — Toggle system serif/sans reading typography and light/dark/auto theme from the `Изглед` popover (bottom sheet on mobile), and download synthesized audio as a client-side 16-bit PCM `.wav` file.
+- **Female & male Bulgarian voices** — Switch voices within the same text for dialogues or multi-speaker scripts.
+- **Word stress** — Automatic stress prediction for ambiguous Bulgarian words, with manual override when needed.
+- **English pronunciation** — Pronounces embedded English words naturally alongside Bulgarian text.
+- **Interactive playback** — Live sentence highlighting, jump to any sentence, pause/resume, sentence stepping, and adjustable playback speed (`0.75×`–`2.5×`).
+- **WAV export** — Download synthesized speech as a `.wav` audio file.
+
+## Text Markup
+
+- `[жена]` / `[мъж]` (or `[woman]` / `[man]`) — Switch to the female or male voice for the following text.
+- `+<vowel>` (e.g. `+а` → `а́`) — Place manual stress on a Bulgarian vowel.
+- `[en]...[/en]` — Force English pronunciation for acronyms, Roman numerals, or ambiguous Latin text.
 
 ## Privacy
 

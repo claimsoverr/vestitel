@@ -2,12 +2,16 @@
   .header {
     container-type: inline-size;
     view-transition-name: studio-header;
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 10;
     display: flex;
     flex-wrap: nowrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
-    padding-block-end: var(--space-3);
+    padding-block: var(--space-3);
+    background-color: var(--color-bg);
     border-block-end: 1px solid var(--color-border-subtle);
   }
 

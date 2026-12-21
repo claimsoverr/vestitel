@@ -2,6 +2,7 @@ import type { VoiceId } from "@/tts-engine";
 import type {
   ControlsState,
   ExportState,
+  KeepAwakeState,
   ModelLoadPhase,
   RunState,
   UiSettings,
@@ -23,6 +24,7 @@ export interface AudioDockProps {
   modelPhase: ModelLoadPhase;
   modelStatus: { message: string; progress?: number } | null;
   controls: ControlsState;
+  keepAwake: KeepAwakeState;
   settings: UiSettings;
   availableVoices: readonly VoiceId[];
   run: RunState | null;
@@ -36,4 +38,5 @@ export interface AudioDockProps {
   onSettingsChange: (partial: Partial<UiSettings>) => void;
   onExportWav: () => void;
   onCancelExport: () => void;
+  onToggleKeepAwake: () => void;
 }

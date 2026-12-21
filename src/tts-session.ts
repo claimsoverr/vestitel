@@ -1,4 +1,5 @@
 import { StreamPlayer } from './player';
+import { WakeLockController } from './wake-lock';
 import {
   encodeWavPcm16,
   findSentenceSpanInRawText,
@@ -10,6 +11,8 @@ import {
 } from './tts-engine';
 
 const MAX_PREFETCH = 3;
+const KEEP_AWAKE_STORAGE_KEY = 'vestitel:keep-awake';
+const MEDIA_TITLE_MAX_LEN = 72;
 
 const EMPTY_DOCUMENT: ParsedDocument = {
   sentences: [],
@@ -59,8 +62,14 @@ export interface ControlsState {
 
 export interface SessionErrorEvent {
   id: number;
-  kind: 'model-load' | 'validation' | 'synthesize' | 'export';
+  kind: 'model-load' | 'validation' | 'synthesize' | 'export' | 'wake-lock';
   message: string;
+}
+
+export interface KeepAwakeState {
+  supported: boolean;
+  enabled: boolean;
+  active: boolean;
 }
 
 export interface TtsSessionSnapshot {
@@ -77,7 +86,39 @@ export interface TtsSessionSnapshot {
   run: RunState | null;
   exportState: ExportState | null;
   controls: ControlsState;
+  keepAwake: KeepAwakeState;
   errorEvent: SessionErrorEvent | null;
+}
+
+function readKeepAwakePref(): boolean {
+  try {
+    return localStorage.getItem(KEEP_AWAKE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeKeepAwakePref(enabled: boolean): void {
+  try {
+    if (enabled) {
+      localStorage.setItem(KEEP_AWAKE_STORAGE_KEY, '1');
+    } else {
+      localStorage.removeItem(KEEP_AWAKE_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage access errors.
+  }
+}
+
+function truncateMediaTitle(text: string): string {
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  if (normalized.length === 0) {
+    return 'Вестител';
+  }
+  if (normalized.length <= MEDIA_TITLE_MAX_LEN) {
+    return normalized;
+  }
+  return `${normalized.slice(0, MEDIA_TITLE_MAX_LEN - 1).trimEnd()}…`;
 }
 
 function getSettingsKey(settings: UiSettings): string {
@@ -95,6 +136,10 @@ function formatSentenceStatus(
 
 export class TtsSession {
   private readonly player = new StreamPlayer();
+  private readonly wakeLock: WakeLockController;
+  private keepAwakeEnabled = false;
+  private lastMediaPlaybackState: MediaSessionPlaybackState | null = null;
+  private lastMediaMetadataKey = '';
   private engine: TtsEngine | null = null;
   private baseUrl = '/';
   private initPromise: Promise<void> | null = null;
@@ -139,12 +184,64 @@ export class TtsSession {
       canStepBackward: false,
       canStepForward: false,
     },
+    keepAwake: {
+      supported: false,
+      enabled: false,
+      active: false,
+    },
     errorEvent: null,
   };
 
   constructor() {
+    this.wakeLock = new WakeLockController({
+      onStateChange: (active) => {
+        if (this.snapshot.keepAwake.active !== active) {
+          this.updateSnapshot({
+            keepAwake: {
+              ...this.snapshot.keepAwake,
+              active,
+            },
+          });
+        }
+      },
+      onError: () => {
+        this.keepAwakeEnabled = false;
+        writeKeepAwakePref(false);
+        this.wakeLock.setDesired(false);
+        this.updateSnapshot({
+          keepAwake: {
+            supported: this.wakeLock.supported,
+            enabled: false,
+            active: false,
+          },
+          errorEvent: this.makeError(
+            'wake-lock',
+            'Неуспешно задържане на екрана активен.',
+          ),
+        });
+      },
+    });
+
+    this.keepAwakeEnabled = this.wakeLock.supported && readKeepAwakePref();
+    this.snapshot = {
+      ...this.snapshot,
+      keepAwake: {
+        supported: this.wakeLock.supported,
+        enabled: this.keepAwakeEnabled,
+        active: false,
+      },
+    };
+
     this.player.onChange = () => {
       this.updateSnapshot({ controls: this.computeControls() });
+    };
+
+    this.player.onExternalPause = () => {
+      this.syncStatusAfterPauseToggle();
+    };
+
+    this.player.onExternalResume = () => {
+      this.syncStatusAfterPauseToggle();
     };
 
     this.player.onActiveSentenceChange = (index) => {
@@ -196,6 +293,8 @@ export class TtsSession {
         controls: this.computeControls(),
       });
     };
+
+    this.initMediaSession();
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -464,23 +563,27 @@ export class TtsSession {
       ? this.player.resume()
       : this.player.pause();
     void toggleAction.then(() => {
-      const idx = this.player.currentSentenceIndex;
-      if (idx !== null && this.currentDoc.sentences.length > 0) {
-        this.updateSnapshot({
-          run: {
-            message: formatSentenceStatus(
-              idx,
-              this.currentDoc.sentences.length,
-              this.player.isPaused,
-            ),
-            current: idx + 1,
-            total: this.currentDoc.sentences.length,
-            indeterminate: false,
-          },
-          controls: this.computeControls(),
-        });
-      }
+      this.syncStatusAfterPauseToggle();
     });
+  }
+
+  setKeepAwake(enabled: boolean): void {
+    if (!this.wakeLock.supported) {
+      return;
+    }
+    this.keepAwakeEnabled = enabled;
+    writeKeepAwakePref(enabled);
+    this.updateSnapshot({
+      keepAwake: {
+        supported: this.wakeLock.supported,
+        enabled,
+        active: this.snapshot.keepAwake.active,
+      },
+    });
+  }
+
+  toggleKeepAwake(): void {
+    this.setKeepAwake(!this.keepAwakeEnabled);
   }
 
   stop(): void {
@@ -952,11 +1055,144 @@ export class TtsSession {
     };
   }
 
+  private syncStatusAfterPauseToggle(): void {
+    const idx = this.player.currentSentenceIndex ?? this.activeSentenceIndex;
+    if (idx !== null && this.currentDoc.sentences.length > 0) {
+      this.updateSnapshot({
+        run: {
+          message: formatSentenceStatus(
+            idx,
+            this.currentDoc.sentences.length,
+            this.player.isPaused,
+          ),
+          current: idx + 1,
+          total: this.currentDoc.sentences.length,
+          indeterminate: false,
+        },
+        controls: this.computeControls(),
+      });
+      return;
+    }
+    this.updateSnapshot({ controls: this.computeControls() });
+  }
+
+  private initMediaSession(): void {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
+      return;
+    }
+
+    const bind = (
+      action: MediaSessionAction,
+      handler: MediaSessionActionHandler,
+    ): void => {
+      try {
+        navigator.mediaSession.setActionHandler(action, handler);
+      } catch {
+        // Ignore unsupported actions.
+      }
+    };
+
+    bind('play', () => {
+      if (this.player.isPaused || this.pendingResumeIndex !== null) {
+        this.togglePause();
+        return;
+      }
+      if (!this.player.isActive && this.abortController === null) {
+        this.togglePlay();
+      }
+    });
+    bind('pause', () => {
+      if (this.player.isActive && !this.player.isPaused) {
+        this.togglePause();
+      }
+    });
+    bind('stop', () => {
+      this.stop();
+    });
+    bind('previoustrack', () => {
+      this.stepSentence(-1);
+    });
+    bind('nexttrack', () => {
+      this.stepSentence(1);
+    });
+  }
+
+  private syncPlaybackEnvironment(): void {
+    this.syncMediaSession();
+    this.syncWakeLock();
+  }
+
+  private syncMediaSession(): void {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
+      return;
+    }
+
+    let playbackState: MediaSessionPlaybackState = 'none';
+    if (this.player.isPaused || this.pendingResumeIndex !== null) {
+      playbackState = 'paused';
+    } else if (this.player.isActive || this.abortController !== null) {
+      playbackState = 'playing';
+    }
+
+    if (this.lastMediaPlaybackState !== playbackState) {
+      navigator.mediaSession.playbackState = playbackState;
+      this.lastMediaPlaybackState = playbackState;
+    }
+
+    if (playbackState === 'none') {
+      if (this.lastMediaMetadataKey !== '') {
+        navigator.mediaSession.metadata = null;
+        this.lastMediaMetadataKey = '';
+      }
+      return;
+    }
+
+    if (typeof MediaMetadata === 'undefined') {
+      return;
+    }
+
+    const idx =
+      this.player.currentSentenceIndex ??
+      this.activeSentenceIndex ??
+      this.cursorSentenceIndex;
+    const total = this.currentDoc.sentences.length;
+    const sentence =
+      idx !== null && idx >= 0 && idx < total
+        ? this.currentDoc.sentences[idx]
+        : null;
+    const title = sentence ? truncateMediaTitle(sentence.displayText) : 'Вестител';
+    const artist =
+      total > 0 && idx !== null
+        ? `Вестител · Изречение ${idx + 1} от ${total}`
+        : 'Вестител';
+    const voice = sentence?.voice ?? this.snapshot.settings.voice;
+    const album = voice === 'man' ? 'Мъжки глас' : 'Женски глас';
+    const metadataKey = `${title}\0${artist}\0${album}`;
+
+    if (metadataKey !== this.lastMediaMetadataKey) {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title,
+        artist,
+        album,
+      });
+      this.lastMediaMetadataKey = metadataKey;
+    }
+  }
+
+  private syncWakeLock(): void {
+    const shouldHold =
+      this.keepAwakeEnabled &&
+      (this.abortController !== null ||
+        (this.player.isActive && !this.player.isPaused));
+    this.wakeLock.setDesired(shouldHold);
+  }
+
   private updateSnapshot(partial: Partial<TtsSessionSnapshot>): void {
     this.snapshot = {
       ...this.snapshot,
       ...partial,
     };
+    this.syncPlaybackEnvironment();
     for (const listener of this.listeners) {
       listener();
     }

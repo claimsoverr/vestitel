@@ -192,6 +192,7 @@ export function App() {
         modelPhase={snapshot.modelPhase}
         modelStatus={snapshot.modelStatus}
         controls={snapshot.controls}
+        keepAwake={snapshot.keepAwake}
         settings={snapshot.settings}
         availableVoices={snapshot.availableVoices}
         run={snapshot.run}
@@ -218,6 +219,9 @@ export function App() {
         }}
         onCancelExport={() => {
           session.cancelExport();
+        }}
+        onToggleKeepAwake={() => {
+          session.toggleKeepAwake();
         }}
       />
     </div>

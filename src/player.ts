@@ -4,6 +4,42 @@ interface ScheduledSegment {
   endAt: number;
 }
 
+function writeAscii(view: DataView, offset: number, text: string): void {
+  for (let i = 0; i < text.length; i++) {
+    view.setUint8(offset + i, text.charCodeAt(i));
+  }
+}
+
+function createSilentWavUrl(durationSeconds = 8, sampleRate = 8000): string {
+  const totalSamples = durationSeconds * sampleRate;
+  const dataByteLength = totalSamples * 2;
+  const buffer = new ArrayBuffer(44 + dataByteLength);
+  const view = new DataView(buffer);
+
+  writeAscii(view, 0, 'RIFF');
+  view.setUint32(4, 36 + dataByteLength, true);
+  writeAscii(view, 8, 'WAVE');
+  writeAscii(view, 12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeAscii(view, 36, 'data');
+  view.setUint32(40, dataByteLength, true);
+
+  // Alternating ±1 LSB (-96 dBFS) stays inaudible while avoiding digital-zero suppression.
+  let offset = 44;
+  for (let i = 0; i < totalSamples; i++) {
+    view.setInt16(offset, i % 2 === 0 ? 1 : -1, true);
+    offset += 2;
+  }
+
+  return URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
+}
+
 export class StreamPlayer {
   private ctx: AudioContext | null = null;
   private scheduledUntil = 0;
@@ -14,10 +50,17 @@ export class StreamPlayer {
   private queueWaiters = new Set<() => void>();
   private paused = false;
   private streaming = false;
+  private anchorAudio: HTMLAudioElement | null = null;
+  private anchorUrl: string | null = null;
+  private suppressAnchorPauseCount = 0;
+  private suppressAnchorPlayCount = 0;
+  private visibilityBound = false;
 
   onChange?: () => void;
   onActiveSentenceChange?: (sentenceIndex: number | null) => void;
   onComplete?: () => void;
+  onExternalPause?: () => void;
+  onExternalResume?: () => void;
 
   get isActive(): boolean {
     return this.streaming || this.activeSources.size > 0;
@@ -37,6 +80,8 @@ export class StreamPlayer {
     this.timeline = [];
     this.activeSentenceIndex = null;
     this.flushQueueWaiters();
+    this.ensureVisibilityListener();
+    this.startAnchor();
     const ctx = this.ensureContext();
     if (ctx.state === 'suspended') {
       await ctx.resume();
@@ -125,6 +170,7 @@ export class StreamPlayer {
     if (!this.ctx || this.paused) {
       return;
     }
+    this.pauseAnchor(false);
     if (this.ctx.state === 'running') {
       await this.ctx.suspend();
     }
@@ -137,6 +183,7 @@ export class StreamPlayer {
     if (!this.ctx || !this.paused) {
       return;
     }
+    this.startAnchor();
     if (this.ctx.state === 'suspended') {
       await this.ctx.resume();
     }
@@ -147,6 +194,7 @@ export class StreamPlayer {
   }
 
   stop(): void {
+    this.pauseAnchor(true);
     this.stopSources();
     this.stopTracking();
     this.timeline = [];
@@ -162,6 +210,7 @@ export class StreamPlayer {
   }
 
   private completePlayback(): void {
+    this.pauseAnchor(true);
     this.paused = false;
     this.stopTracking();
     this.timeline = [];
@@ -174,9 +223,117 @@ export class StreamPlayer {
 
   private ensureContext(): AudioContext {
     if (!this.ctx) {
-      this.ctx = new AudioContext();
+      const ctx = new AudioContext();
+      ctx.onstatechange = () => {
+        if (
+          this.ctx === ctx &&
+          ctx.state === 'suspended' &&
+          this.isActive &&
+          !this.paused &&
+          this.suppressAnchorPauseCount === 0
+        ) {
+          void ctx.resume().catch(() => {
+            // Ignore auto-resume rejections.
+          });
+        }
+      };
+      this.ctx = ctx;
     }
     return this.ctx;
+  }
+
+  private ensureAnchorAudio(): HTMLAudioElement | null {
+    if (this.anchorAudio) {
+      return this.anchorAudio;
+    }
+    if (typeof Audio === 'undefined') {
+      return null;
+    }
+
+    this.anchorUrl = createSilentWavUrl();
+    const audio = new Audio(this.anchorUrl);
+    audio.loop = true;
+    audio.preload = 'auto';
+    audio.volume = 1;
+    audio.muted = false;
+    audio.setAttribute('playsinline', '');
+
+    audio.addEventListener('pause', () => {
+      if (this.suppressAnchorPauseCount > 0) {
+        this.suppressAnchorPauseCount--;
+        return;
+      }
+      if (this.isActive && !this.paused) {
+        void this.pause().then(() => {
+          if (this.onExternalPause) {
+            this.onExternalPause();
+          }
+        });
+      }
+    });
+
+    audio.addEventListener('play', () => {
+      if (this.suppressAnchorPlayCount > 0) {
+        this.suppressAnchorPlayCount--;
+        return;
+      }
+      if (this.isActive && this.paused) {
+        void this.resume().then(() => {
+          if (this.onExternalResume) {
+            this.onExternalResume();
+          }
+        });
+      }
+    });
+
+    this.anchorAudio = audio;
+    return audio;
+  }
+
+  private startAnchor(): void {
+    const audio = this.ensureAnchorAudio();
+    if (!audio || !audio.paused) {
+      return;
+    }
+    this.suppressAnchorPlayCount++;
+    void audio.play().catch(() => {
+      this.suppressAnchorPlayCount = Math.max(0, this.suppressAnchorPlayCount - 1);
+    });
+  }
+
+  private pauseAnchor(resetTime: boolean): void {
+    if (!this.anchorAudio) {
+      return;
+    }
+    if (!this.anchorAudio.paused) {
+      this.suppressAnchorPauseCount++;
+      this.anchorAudio.pause();
+    }
+    if (resetTime) {
+      try {
+        this.anchorAudio.currentTime = 0;
+      } catch {
+        // Ignore seek errors on uninitialized elements.
+      }
+    }
+  }
+
+  private ensureVisibilityListener(): void {
+    if (this.visibilityBound || typeof document === 'undefined') {
+      return;
+    }
+    this.visibilityBound = true;
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && this.isActive && !this.paused) {
+        if (this.ctx && this.ctx.state === 'suspended') {
+          void this.ctx.resume().catch(() => {
+            // Ignore resume errors.
+          });
+        }
+        this.syncActiveSentence();
+        this.startTracking();
+      }
+    });
   }
 
   private stopSources(): void {

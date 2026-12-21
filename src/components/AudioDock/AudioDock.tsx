@@ -3,6 +3,7 @@ import { clsx } from "clsx";
 import {
   Download,
   Gauge,
+  Lightbulb,
   Minus,
   Pause,
   Play,
@@ -29,6 +30,7 @@ export function AudioDock({
   modelPhase,
   modelStatus,
   controls,
+  keepAwake,
   settings,
   availableVoices,
   run,
@@ -42,6 +44,7 @@ export function AudioDock({
   onSettingsChange,
   onExportWav,
   onCancelExport,
+  onToggleKeepAwake,
 }: AudioDockProps) {
   const speedPopoverId = useId();
   const mobileSheetId = useId();
@@ -339,6 +342,71 @@ export function AudioDock({
     );
   };
 
+  const renderKeepAwakeButton = (
+    variant: "desktop" | "mobileDock" | "mobileSheet",
+  ) => {
+    if (!keepAwake.supported) {
+      return null;
+    }
+
+    const ariaLabel = keepAwake.enabled
+      ? "Активен екран при слушане: включено"
+      : "Активен екран при слушане: изключено";
+    const title = keepAwake.enabled
+      ? "Екранът остава активен при слушане (вкл.)"
+      : "Задръж екрана активен при слушане";
+
+    if (variant === "mobileDock") {
+      return (
+        <button
+          type="button"
+          className={styles.mobileAwakeBtn}
+          aria-pressed={keepAwake.enabled}
+          aria-label={ariaLabel}
+          title={title}
+          onClick={onToggleKeepAwake}
+        >
+          <Lightbulb size={16} aria-hidden="true" />
+        </button>
+      );
+    }
+
+    if (variant === "mobileSheet") {
+      return (
+        <button
+          type="button"
+          className={styles.sheetToggleBtn}
+          aria-pressed={keepAwake.enabled}
+          aria-label={ariaLabel}
+          title={title}
+          onClick={onToggleKeepAwake}
+        >
+          <span className={styles.sheetToggleLabel}>
+            <Lightbulb size={15} aria-hidden="true" />
+            <span>Активен екран при слушане</span>
+          </span>
+          <span className={styles.sheetToggleState}>
+            {keepAwake.enabled ? "Вкл." : "Изкл."}
+          </span>
+        </button>
+      );
+    }
+
+    return (
+      <button
+        type="button"
+        className={styles.keepAwakeBtn}
+        aria-pressed={keepAwake.enabled}
+        aria-label={ariaLabel}
+        title={title}
+        onClick={onToggleKeepAwake}
+      >
+        <Lightbulb size={14} aria-hidden="true" />
+        <span>Екран</span>
+      </button>
+    );
+  };
+
   return (
     <aside
       className={styles.dockWrapper}
@@ -356,6 +424,12 @@ export function AudioDock({
           ) : (
             <div className={styles.razorIdle} aria-hidden="true" />
           )}
+        </div>
+
+        <div className={styles.statusSlot} aria-live="polite">
+          <span className={styles.statusText} title={statusText}>
+            {statusText}
+          </span>
         </div>
 
         <div className={styles.dockBody}>
@@ -400,10 +474,6 @@ export function AudioDock({
             </button>
           </div>
 
-          <div className={styles.statusSlot} aria-live="polite">
-            <span className={styles.statusText}>{statusText}</span>
-          </div>
-
           <div className={styles.settingsCluster}>
             {renderVoiceSwitch()}
 
@@ -428,23 +498,29 @@ export function AudioDock({
               {renderSpeedControls()}
             </div>
 
+            {renderKeepAwakeButton("desktop")}
+
             {renderExportButton(false)}
           </div>
 
-          <button
-            type="button"
-            className={styles.mobileOptionsBtn}
-            popoverTarget={mobileSheetId}
-            aria-label="Настройки на звука и експорт"
-            title="Настройки на звука и експорт"
-          >
-            {controls.isExporting ? (
-              <Spinner size="0.9em" />
-            ) : (
-              <SlidersHorizontal size={14} aria-hidden="true" />
-            )}
-            <span className={styles.tabular}>{formatSpeed(settings.speed)}×</span>
-          </button>
+          <div className={styles.mobileCluster}>
+            {renderKeepAwakeButton("mobileDock")}
+
+            <button
+              type="button"
+              className={styles.mobileOptionsBtn}
+              popoverTarget={mobileSheetId}
+              aria-label="Настройки на звука и експорт"
+              title="Настройки на звука и експорт"
+            >
+              {controls.isExporting ? (
+                <Spinner size="0.9em" />
+              ) : (
+                <SlidersHorizontal size={14} aria-hidden="true" />
+              )}
+              <span className={styles.tabular}>{formatSpeed(settings.speed)}×</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -456,7 +532,7 @@ export function AudioDock({
         aria-label="Настройки на възпроизвеждането"
       >
         <div className={styles.sheetHeader}>
-          <span className={styles.sheetStatus} aria-live="polite">
+          <span className={styles.sheetStatus} aria-live="polite" title={statusText}>
             {statusText}
           </span>
           <button
@@ -479,6 +555,13 @@ export function AudioDock({
           <span className={styles.sheetLabel}>Скорост</span>
           {renderSpeedControls()}
         </div>
+
+        {keepAwake.supported ? (
+          <div className={styles.sheetSection}>
+            <span className={styles.sheetLabel}>Екран</span>
+            {renderKeepAwakeButton("mobileSheet")}
+          </div>
+        ) : null}
 
         <div className={styles.sheetActions}>
           <button

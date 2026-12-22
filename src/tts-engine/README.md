@@ -22,3 +22,4 @@ For each synthesis request, `text.ts` parses the document and [worker.ts](worker
 1. Drop the new compatible model files into `public/bgmtts/` (or a new folder such as `public/bgmtts-v2/`).
 2. If using a new folder name, update the model path passed to `TtsEngine.load(...)` in [src/main.ts](../main.ts) (currently `${import.meta.env.BASE_URL}bgmtts`).
 3. If internal filenames or expected byte sizes change, update `MODEL_PATHS` in [worker.ts](worker.ts).
+4. If replacing files in-place under `public/bgmtts/`, bump the `vestitel-bgmtts-v1` Workbox `cacheName` in [vite.config.ts](../../vite.config.ts) so installed PWAs fetch the updated assets.

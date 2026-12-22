@@ -1,9 +1,11 @@
 import { StreamPlayer } from './player';
 import { WakeLockController } from './wake-lock';
 import {
+  DEFAULT_VOICE,
   encodeWavPcm16,
   findSentenceSpanInRawText,
   parseDocument,
+  resolveVoice,
   TtsEngine,
   type ParsedDocument,
   type TextSpan,
@@ -165,11 +167,11 @@ export class TtsSession {
   private snapshot: TtsSessionSnapshot = {
     modelPhase: 'loading',
     modelStatus: { message: 'Зареждам гласовия модел…', progress: 0 },
-    availableVoices: ['woman'],
+    availableVoices: [DEFAULT_VOICE],
     mode: 'edit',
     text: '',
     document: EMPTY_DOCUMENT,
-    settings: { voice: 'woman', speed: 1 },
+    settings: { voice: DEFAULT_VOICE, speed: 1 },
     activeSentence: null,
     cursorSentenceIndex: null,
     pendingEditorSelection: null,
@@ -591,13 +593,10 @@ export class TtsSession {
   }
 
   updateSettings(partial: Partial<UiSettings>): void {
-    const singleVoice = this.snapshot.availableVoices.length < 2;
-    const rawVoice = partial.voice ?? this.snapshot.settings.voice;
-    const voice: VoiceId = singleVoice
-      ? 'woman'
-      : rawVoice === 'man'
-        ? 'man'
-        : 'woman';
+    const voice = resolveVoice(
+      partial.voice ?? this.snapshot.settings.voice,
+      this.snapshot.availableVoices,
+    );
     const rawSpeed = partial.speed ?? this.snapshot.settings.speed;
     const speed = Number.isFinite(rawSpeed) && rawSpeed > 0 ? rawSpeed : 1;
 
@@ -753,10 +752,13 @@ export class TtsSession {
       voiceModelLoaded = true;
       await loadedEngine.preloadStress();
       this.engine = loadedEngine;
+      this.requestPersistentStorage();
 
       const voices = loadedEngine.voices;
-      const constrainedVoice: VoiceId =
-        voices.length < 2 ? 'woman' : this.snapshot.settings.voice;
+      const constrainedVoice = resolveVoice(
+        this.snapshot.settings.voice,
+        voices,
+      );
       const doc = this.ensureDocument(this.snapshot.text, constrainedVoice);
 
       this.updateSnapshot({
@@ -786,6 +788,30 @@ export class TtsSession {
         ),
       });
     }
+  }
+
+  private requestPersistentStorage(): void {
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.storage ||
+      typeof navigator.storage.persist !== 'function'
+    ) {
+      return;
+    }
+
+    void (async () => {
+      try {
+        if (typeof navigator.storage.persisted === 'function') {
+          const alreadyPersisted = await navigator.storage.persisted();
+          if (alreadyPersisted) {
+            return;
+          }
+        }
+        await navigator.storage.persist();
+      } catch {
+        // Ignore storage persistence errors or browser denials.
+      }
+    })();
   }
 
   private ensureDocument(
@@ -1170,10 +1196,32 @@ export class TtsSession {
     const metadataKey = `${title}\0${artist}\0${album}`;
 
     if (metadataKey !== this.lastMediaMetadataKey) {
+      const artwork =
+        typeof window !== 'undefined'
+          ? [
+              {
+                src: new URL(
+                  `${this.baseUrl}icons/pwa-192x192.png`,
+                  window.location.href,
+                ).href,
+                sizes: '192x192',
+                type: 'image/png',
+              },
+              {
+                src: new URL(
+                  `${this.baseUrl}icons/pwa-512x512.png`,
+                  window.location.href,
+                ).href,
+                sizes: '512x512',
+                type: 'image/png',
+              },
+            ]
+          : undefined;
       navigator.mediaSession.metadata = new MediaMetadata({
         title,
         artist,
         album,
+        artwork,
       });
       this.lastMediaMetadataKey = metadataKey;
     }

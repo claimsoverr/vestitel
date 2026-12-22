@@ -8,7 +8,18 @@
 
     @media (width < 36rem) {
       inset-block-end: 0;
-      margin-inline: calc(clamp(var(--space-3), 3vi, var(--space-5)) * -1);
+      margin-inline-start: calc(
+        max(
+            clamp(var(--space-3), 3vi, var(--space-5)),
+            env(safe-area-inset-left, 0px)
+          ) * -1
+      );
+      margin-inline-end: calc(
+        max(
+            clamp(var(--space-3), 3vi, var(--space-5)),
+            env(safe-area-inset-right, 0px)
+          ) * -1
+      );
     }
   }
 
@@ -24,6 +35,8 @@
       border-inline: 0;
       border-block-end: 0;
       border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+      padding-inline-start: env(safe-area-inset-left, 0px);
+      padding-inline-end: env(safe-area-inset-right, 0px);
       padding-block-end: env(safe-area-inset-bottom, 0px);
     }
   }

@@ -510,67 +510,70 @@ export function TextWorkspace({
             aria-label="Инструменти за форматиране"
             aria-controls={textareaId}
           >
-            <div className={styles.toolGroup} role="group" aria-label="Смяна на глас">
-              <button
-                type="button"
-                className={styles.toolBtn}
-                title="Вмъкни маркер за женски глас"
-                onMouseDown={(event) => {
-                  event.preventDefault();
-                }}
-                onClick={() => {
-                  handleInsertSpeaker("[жена]");
-                }}
-              >
-                <UserRound size={14} aria-hidden="true" />
-                <span>+ Жена</span>
-              </button>
-              <button
-                type="button"
-                className={styles.toolBtn}
-                title="Вмъкни маркер за мъжки глас"
-                onMouseDown={(event) => {
-                  event.preventDefault();
-                }}
-                onClick={() => {
-                  handleInsertSpeaker("[мъж]");
-                }}
-              >
-                <UserRound size={14} aria-hidden="true" />
-                <span>+ Мъж</span>
-              </button>
-              {hasLatinSelection ? (
+            <div className={styles.toolbarScroll}>
+              <div className={styles.toolGroup} role="group" aria-label="Смяна на глас">
                 <button
                   type="button"
                   className={styles.toolBtn}
-                  aria-pressed={isEnWrapped}
-                  title="Пропусни българската нормализация за избрания английски текст"
+                  title="Вмъкни маркер за женски глас"
                   onMouseDown={(event) => {
                     event.preventDefault();
                   }}
-                  onClick={handleToggleEnglish}
+                  onClick={() => {
+                    handleInsertSpeaker("[жена]");
+                  }}
                 >
-                  <Languages size={14} aria-hidden="true" />
-                  <span>{isEnWrapped ? "Премахни [en]" : "Английско четене"}</span>
+                  <UserRound size={14} aria-hidden="true" />
+                  <span>+ Жена</span>
                 </button>
-              ) : null}
+                <button
+                  type="button"
+                  className={styles.toolBtn}
+                  title="Вмъкни маркер за мъжки глас"
+                  onMouseDown={(event) => {
+                    event.preventDefault();
+                  }}
+                  onClick={() => {
+                    handleInsertSpeaker("[мъж]");
+                  }}
+                >
+                  <UserRound size={14} aria-hidden="true" />
+                  <span>+ Мъж</span>
+                </button>
+                {hasLatinSelection ? (
+                  <button
+                    type="button"
+                    className={styles.toolBtn}
+                    aria-pressed={isEnWrapped}
+                    title="Пропусни българската нормализация за избрания английски текст"
+                    onMouseDown={(event) => {
+                      event.preventDefault();
+                    }}
+                    onClick={handleToggleEnglish}
+                  >
+                    <Languages size={14} aria-hidden="true" />
+                    <span>{isEnWrapped ? "Премахни [en]" : "Английско четене"}</span>
+                  </button>
+                ) : null}
+              </div>
+
+              <span
+                className={styles.separator}
+                role="separator"
+                aria-orientation="vertical"
+              />
+
+              <button
+                type="button"
+                className={styles.helpBtn}
+                popoverTarget={helpPopoverId}
+                aria-label="Помощ за ударение и маркери"
+                title="Ударение и маркери"
+              >
+                <HelpCircle size={14} aria-hidden="true" />
+                <span className={styles.helpLabel}>Ударение и маркери</span>
+              </button>
             </div>
-
-            <span
-              className={styles.separator}
-              role="separator"
-              aria-orientation="vertical"
-            />
-
-            <button
-              type="button"
-              className={styles.helpBtn}
-              popoverTarget={helpPopoverId}
-              aria-label="Помощ за ударение и маркери"
-            >
-              <HelpCircle size={14} aria-hidden="true" />
-              <span>Ударение и маркери</span>
-            </button>
 
             {!isEmpty ? (
               <button

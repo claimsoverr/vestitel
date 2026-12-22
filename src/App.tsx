@@ -1,8 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { RefreshCw } from "lucide-react";
 import { AudioDock, SPEED_PRESETS } from "@/components/AudioDock";
 import { StudioHeader } from "@/components/StudioHeader";
 import { TextWorkspace } from "@/components/TextWorkspace";
+import { usePwa } from "@/hooks/usePwa";
 import { useTtsSession } from "@/hooks/useTtsSession";
 import { useNotifications } from "@/notifications";
 import type { UiMode } from "@/tts-session";
@@ -28,10 +30,22 @@ function transitionMode(action: () => void, afterFocus: () => void): void {
 
 export function App() {
   const { snapshot, session } = useTtsSession();
+  const { needRefresh, updateApp, canInstall, promptInstall } = usePwa();
   const { notifyError, notifyInfo, notifySuccess } = useNotifications();
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const readerRegionRef = useRef<HTMLDivElement | null>(null);
   const lastErrorIdRef = useRef<number | null>(null);
+  const [isUpdating, setIsUpdating] = useState(false);
+
+  const handleUpdateApp = () => {
+    if (isUpdating) {
+      return;
+    }
+    setIsUpdating(true);
+    void updateApp().catch(() => {
+      setIsUpdating(false);
+    });
+  };
 
   useEffect(() => {
     const errorEvent = snapshot.errorEvent;
@@ -147,7 +161,28 @@ export function App() {
         mode={snapshot.mode}
         canOpenReader={snapshot.document.sentences.length > 0}
         onModeChange={handleModeChange}
+        canInstall={canInstall}
+        onInstall={() => {
+          void promptInstall();
+        }}
       />
+
+      {needRefresh ? (
+        <div className={styles.updateBanner} role="status" aria-live="polite">
+          <span className={styles.updateText}>
+            <RefreshCw size={14} aria-hidden="true" />
+            <span>Налична е нова версия.</span>
+          </span>
+          <button
+            type="button"
+            className={styles.updateButton}
+            disabled={isUpdating}
+            onClick={handleUpdateApp}
+          >
+            {isUpdating ? "Обновяване…" : "Обнови"}
+          </button>
+        </div>
+      ) : null}
 
       <main className={styles.mainContent}>
         <TextWorkspace

@@ -1,5 +1,20 @@
 export type VoiceId = 'woman' | 'man';
 
+export const DEFAULT_VOICE: VoiceId = 'man';
+
+export function resolveVoice(
+  requested: VoiceId | undefined,
+  available: readonly VoiceId[],
+): VoiceId {
+  if (requested && available.includes(requested)) {
+    return requested;
+  }
+  if (available.includes(DEFAULT_VOICE)) {
+    return DEFAULT_VOICE;
+  }
+  return available[0] ?? DEFAULT_VOICE;
+}
+
 export interface StatusEvent {
   message: string;
   progress?: number;

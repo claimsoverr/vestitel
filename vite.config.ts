@@ -1,12 +1,56 @@
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
-import { VitePWA } from 'vite-plugin-pwa';
+import { VitePWA, type ManifestOptions } from 'vite-plugin-pwa';
+
+type LocalizedManifestOptions = Partial<ManifestOptions> & {
+  name_localized?: Record<string, string>;
+  short_name_localized?: Record<string, string>;
+  description_localized?: Record<string, string>;
+};
 
 const ISOLATION_HEADERS = {
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Cross-Origin-Embedder-Policy': 'require-corp',
   'Cross-Origin-Resource-Policy': 'same-origin',
+};
+
+const manifest: LocalizedManifestOptions = {
+  id: './',
+  name: 'Vestitel',
+  short_name: 'Vestitel',
+  description: 'Local Bulgarian text-to-speech in the browser',
+  name_localized: { bg: 'Вестител' },
+  short_name_localized: { bg: 'Вестител' },
+  description_localized: {
+    bg: 'Локален български синтезатор на реч в браузъра',
+  },
+  lang: 'en',
+  start_url: './',
+  scope: './',
+  display: 'standalone',
+  theme_color: '#faf8f4',
+  background_color: '#faf8f4',
+  icons: [
+    {
+      src: 'icons/pwa-192x192.png',
+      sizes: '192x192',
+      type: 'image/png',
+      purpose: 'any',
+    },
+    {
+      src: 'icons/pwa-512x512.png',
+      sizes: '512x512',
+      type: 'image/png',
+      purpose: 'any',
+    },
+    {
+      src: 'icons/pwa-maskable-512x512.png',
+      sizes: '512x512',
+      type: 'image/png',
+      purpose: 'maskable',
+    },
+  ],
 };
 
 export default defineConfig({
@@ -16,38 +60,7 @@ export default defineConfig({
       registerType: 'prompt',
       injectRegister: false,
       includeManifestIcons: false,
-      manifest: {
-        id: './',
-        name: 'Вестител',
-        short_name: 'Вестител',
-        description: 'Локален български синтезатор на реч в браузъра',
-        lang: 'bg',
-        start_url: './',
-        scope: './',
-        display: 'standalone',
-        theme_color: '#faf8f4',
-        background_color: '#faf8f4',
-        icons: [
-          {
-            src: 'icons/pwa-192x192.png',
-            sizes: '192x192',
-            type: 'image/png',
-            purpose: 'any',
-          },
-          {
-            src: 'icons/pwa-512x512.png',
-            sizes: '512x512',
-            type: 'image/png',
-            purpose: 'any',
-          },
-          {
-            src: 'icons/pwa-maskable-512x512.png',
-            sizes: '512x512',
-            type: 'image/png',
-            purpose: 'maskable',
-          },
-        ],
-      },
+      manifest: manifest as Partial<ManifestOptions>,
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png}'],
         globIgnores: ['bgmtts/**', '**/*.wasm'],

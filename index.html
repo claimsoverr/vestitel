@@ -12,7 +12,7 @@
       name="description"
       content="Локален български синтезатор на реч в браузъра"
     />
-    <meta name="apple-mobile-web-app-title" content="Вестител" />
+    <meta name="apple-mobile-web-app-title" content="Vestitel" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <script>
       try {
@@ -34,6 +34,13 @@
         const font = localStorage.getItem("vestitel:reading-font");
         if (font === "serif") {
           document.documentElement.dataset.readingFont = "serif";
+        }
+        const isBg = (navigator.language || "").toLowerCase().startsWith("bg");
+        const appleTitleMeta = document.querySelector(
+          'meta[name="apple-mobile-web-app-title"]',
+        );
+        if (appleTitleMeta && isBg) {
+          appleTitleMeta.setAttribute("content", "Вестител");
         }
       } catch {
         // Ignore storage access errors

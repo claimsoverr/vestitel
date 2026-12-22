@@ -23,15 +23,12 @@ export function usePwa(): PwaState {
   const [needRefresh, setNeedRefresh] = useState(false);
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
-  const updateSwRef = useRef<((reloadPage?: boolean) => Promise<void>) | null>(
-    null,
-  );
   const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
   const lastUpdateCheckRef = useRef<number>(0);
 
   useEffect(() => {
     lastUpdateCheckRef.current = Date.now();
-    const updateSw = registerSW({
+    registerSW({
       immediate: true,
       onNeedRefresh() {
         setNeedRefresh(true);
@@ -40,7 +37,6 @@ export function usePwa(): PwaState {
         registrationRef.current = registration ?? null;
       },
     });
-    updateSwRef.current = updateSw;
 
     const handleVisibilityChange = () => {
       if (document.visibilityState !== "visible") {
@@ -97,11 +93,40 @@ export function usePwa(): PwaState {
       ("serviceWorker" in navigator
         ? await navigator.serviceWorker.getRegistration()
         : undefined);
-    if (registration?.waiting && updateSwRef.current) {
-      await updateSwRef.current(true);
+    const waiting = registration?.waiting;
+    if (!waiting) {
+      window.location.reload();
       return;
     }
-    window.location.reload();
+
+    let reloaded = false;
+    const handleStateChange = () => {
+      if (waiting.state === "activated" || waiting.state === "redundant") {
+        reloadOnce();
+      }
+    };
+
+    const reloadOnce = () => {
+      if (reloaded) {
+        return;
+      }
+      reloaded = true;
+      navigator.serviceWorker.removeEventListener(
+        "controllerchange",
+        reloadOnce,
+      );
+      waiting.removeEventListener("statechange", handleStateChange);
+      window.location.reload();
+    };
+
+    if (waiting.state === "activated" || waiting.state === "redundant") {
+      reloadOnce();
+      return;
+    }
+
+    navigator.serviceWorker.addEventListener("controllerchange", reloadOnce);
+    waiting.addEventListener("statechange", handleStateChange);
+    waiting.postMessage({ type: "SKIP_WAITING" });
   }, []);
 
   const promptInstall = useCallback(async () => {

@@ -1,10 +1,33 @@
-import { useEffect, useId, useState } from "react";
-import { BookOpen, Monitor, Moon, Pencil, SlidersHorizontal, Sun } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { BookOpen, Download, Monitor, Moon, Pencil, SlidersHorizontal, Sun } from "lucide-react";
 import styles from "./StudioHeader.module.css";
 import type { StudioHeaderProps } from "./StudioHeader.types";
 
 type ThemePreference = "auto" | "light" | "dark";
 type ReadingFont = "sans" | "serif";
+
+const THEME_COLOR_LIGHT = "#faf8f4";
+const THEME_COLOR_DARK = "#111314";
+
+function resolveEffectiveDark(theme: ThemePreference): boolean {
+  if (theme === "dark") {
+    return true;
+  }
+  if (theme === "light") {
+    return false;
+  }
+  return window.matchMedia("(prefers-color-scheme: dark)").matches;
+}
+
+function syncThemeColor(theme: ThemePreference): void {
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) {
+    meta.setAttribute(
+      "content",
+      resolveEffectiveDark(theme) ? THEME_COLOR_DARK : THEME_COLOR_LIGHT,
+    );
+  }
+}
 
 function readInitialTheme(): ThemePreference {
   try {
@@ -35,6 +58,7 @@ function applyThemePreference(theme: ThemePreference): void {
   if (meta) {
     meta.setAttribute("content", theme === "auto" ? "light dark" : theme);
   }
+  syncThemeColor(theme);
   try {
     if (theme === "auto") {
       localStorage.removeItem("color-scheme");
@@ -67,10 +91,27 @@ export function StudioHeader({
   mode,
   canOpenReader,
   onModeChange,
+  canInstall = false,
+  onInstall,
 }: StudioHeaderProps) {
   const appearancePopoverId = useId();
+  const popoverRef = useRef<HTMLDivElement | null>(null);
   const [theme, setTheme] = useState<ThemePreference>(readInitialTheme);
   const [readingFont, setReadingFont] = useState<ReadingFont>(readInitialFont);
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    const handleSchemeChange = () => {
+      if (theme === "auto") {
+        syncThemeColor("auto");
+      }
+    };
+    mediaQuery.addEventListener("change", handleSchemeChange);
+    syncThemeColor(theme);
+    return () => {
+      mediaQuery.removeEventListener("change", handleSchemeChange);
+    };
+  }, [theme]);
 
   useEffect(() => {
     const handleStorage = (event: StorageEvent) => {
@@ -84,6 +125,7 @@ export function StudioHeader({
         if (meta) {
           meta.setAttribute("content", next === "auto" ? "light dark" : next);
         }
+        syncThemeColor(next);
       }
       if (event.key === "vestitel:reading-font") {
         const nextFont: ReadingFont =
@@ -175,6 +217,7 @@ export function StudioHeader({
         </button>
 
         <div
+          ref={popoverRef}
           id={appearancePopoverId}
           popover="auto"
           className={styles.popover}
@@ -247,6 +290,23 @@ export function StudioHeader({
               </button>
             </div>
           </div>
+
+          {canInstall && onInstall ? (
+            <div className={`${styles.popoverSection} ${styles.popoverDivider}`}>
+              <span className={styles.popoverHeading}>Приложение</span>
+              <button
+                type="button"
+                className={styles.installButton}
+                onClick={() => {
+                  popoverRef.current?.hidePopover();
+                  onInstall();
+                }}
+              >
+                <Download size={14} aria-hidden="true" />
+                <span>Инсталирай приложението</span>
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
     </header>

@@ -4,7 +4,13 @@ import { createG2P, parseEnLex } from './phonemizer/g2p/text.js';
 import { aloneText } from './phonemizer/g2p/normalize.js';
 import { createStress } from './phonemizer/stress.js';
 import { fitSentencePause, timeStretchWsola } from './dsp';
-import type { VoiceId, WorkerEvent, WorkerRequest } from './types';
+import {
+  DEFAULT_VOICE,
+  resolveVoice,
+  type VoiceId,
+  type WorkerEvent,
+  type WorkerRequest,
+} from './types';
 
 type G2P = ReturnType<typeof createG2P>;
 type StressEngine = ReturnType<typeof createStress>;
@@ -30,7 +36,7 @@ let spaceTokenId: number | undefined;
 
 let textSession: ort.InferenceSession | null = null;
 let decoderSession: ort.InferenceSession | null = null;
-let voices: VoiceId[] = ['woman'];
+let voices: VoiceId[] = [DEFAULT_VOICE];
 let hasVoiceInput = false;
 
 let stressSession: ort.InferenceSession | null = null;
@@ -229,7 +235,8 @@ async function initModels(
   ]);
 
   hasVoiceInput = textSession.inputNames.includes('voice');
-  voices = hasVoiceInput ? voicesJson : ['woman'];
+  const fallbackVoice: VoiceId = voicesJson[0] ?? DEFAULT_VOICE;
+  voices = hasVoiceInput && voicesJson.length > 0 ? voicesJson : [fallbackVoice];
 
   emit({
     type: 'ready',
@@ -494,8 +501,8 @@ async function synthesizeOneRun(
 
     emit({ type: 'phase', id, phase: 'synth' });
 
-    const voiceIndex = Math.max(0, voices.indexOf(voice));
-    const resolvedVoice: VoiceId = hasVoiceInput ? voice : 'woman';
+    const resolvedVoice = resolveVoice(voice, voices);
+    const voiceIndex = Math.max(0, voices.indexOf(resolvedVoice));
     const safeSpeed = Number.isFinite(speed) && speed > 0 ? speed : 1;
     const shouldTimeStretch = safeSpeed > 1.2;
 

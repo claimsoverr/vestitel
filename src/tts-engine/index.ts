@@ -1,18 +1,20 @@
 import { parseDocument } from './text';
-import type {
-  AudioChunk,
-  GeneratedAudio,
-  StatusEvent,
-  SynthesizeOneResult,
-  SynthesizeOptions,
-  TtsLoadOptions,
-  VoiceId,
-  WorkerEvent,
-  WorkerRequest,
+import {
+  resolveVoice,
+  type AudioChunk,
+  type GeneratedAudio,
+  type StatusEvent,
+  type SynthesizeOneResult,
+  type SynthesizeOptions,
+  type TtsLoadOptions,
+  type VoiceId,
+  type WorkerEvent,
+  type WorkerRequest,
 } from './types';
 
 export { findSentenceSpanInRawText, parseDocument } from './text';
 export type { TextSpan } from './text';
+export { DEFAULT_VOICE, resolveVoice } from './types';
 export { encodeWavPcm16 } from './wav';
 export type {
   AudioChunk,
@@ -200,7 +202,7 @@ export class TtsEngine {
         text,
         speed: options.speed ?? 1,
         useStress: options.useStress ?? true,
-        voice: options.voice ?? this.voices[0] ?? 'woman',
+        voice: resolveVoice(options.voice, this.voices),
       });
     });
   }
@@ -216,7 +218,7 @@ export class TtsEngine {
       return;
     }
 
-    const doc = parseDocument(text, options.voice ?? this.voices[0] ?? 'woman');
+    const doc = parseDocument(text, resolveVoice(options.voice, this.voices));
     for (const item of doc.sentences) {
       if (options.signal?.aborted) {
         return;

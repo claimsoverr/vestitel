@@ -1,2 +1,2 @@
-export type { ProgressProps } from "./Progress.types";
 export { Progress } from "./Progress";
+export type { ProgressProps, ProgressVariant } from "./Progress.types";

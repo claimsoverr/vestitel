@@ -1,19 +1,28 @@
-import type { ComponentPropsWithoutRef, ElementType } from "react";
+import type { ComponentPropsWithRef, ElementType } from "react";
 import { clsx } from "clsx";
 import { Spinner } from "../Spinner";
 import styles from "./Button.module.css";
-import type { ButtonProps, ButtonVariant } from "./Button.types";
+import type { ButtonProps, ButtonSize, ButtonVariant } from "./Button.types";
 
 const VARIANT_CLASSES: Record<Exclude<ButtonVariant, "secondary">, string> = {
   primary: styles.primary,
+  subtle: styles.subtle,
   ghost: styles.ghost,
   danger: styles.danger,
+  "danger-subtle": styles.dangerSubtle,
+};
+
+const SIZE_CLASSES: Record<Exclude<ButtonSize, "md">, string> = {
+  xs: styles.xs,
+  sm: styles.sm,
 };
 
 export function Button<C extends ElementType = "button">({
   as,
   variant = "secondary",
   size = "md",
+  shape = "default",
+  iconOnly = false,
   fullWidth = false,
   isLoading = false,
   className,
@@ -24,13 +33,15 @@ export function Button<C extends ElementType = "button">({
   const classes = clsx(
     styles.btn,
     variant !== "secondary" && VARIANT_CLASSES[variant],
-    size === "sm" && styles.sm,
+    size !== "md" && SIZE_CLASSES[size],
+    shape === "pill" && styles.pill,
+    iconOnly && styles.iconOnly,
     fullWidth && styles.fullWidth,
     className,
   );
 
   if (Component === "button") {
-    const buttonRest = rest as ComponentPropsWithoutRef<"button">;
+    const buttonRest = rest as ComponentPropsWithRef<"button">;
     const { type = "button", disabled, ...otherButtonProps } = buttonRest;
 
     return (
@@ -41,7 +52,7 @@ export function Button<C extends ElementType = "button">({
         {...otherButtonProps}
       >
         {isLoading ? <Spinner size="1em" /> : null}
-        <span className={styles.content}>{children}</span>
+        {children}
       </button>
     );
   }
@@ -53,7 +64,7 @@ export function Button<C extends ElementType = "button">({
       {...rest}
     >
       {isLoading ? <Spinner size="1em" /> : null}
-      <span className={styles.content}>{children}</span>
+      {children}
     </Component>
   );
 }

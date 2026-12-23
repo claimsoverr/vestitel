@@ -2,6 +2,7 @@ import { type FocusEvent, useEffect, useRef } from "react";
 import { clsx } from "clsx";
 import { CheckCircle2, Info, X, XCircle } from "lucide-react";
 import { Button } from "../Button";
+import { Flex } from "../Flex";
 import styles from "./ToastViewport.module.css";
 import type { ToastTone, ToastViewportProps } from "./ToastViewport.types";
 
@@ -16,6 +17,16 @@ const TONE_LABELS: Record<ToastTone, string> = {
   success: "Успех",
   error: "Грешка",
 };
+
+function hasAriaNotify(): boolean {
+  if (typeof document === "undefined") {
+    return false;
+  }
+  const docWithNotify = document as Document & {
+    ariaNotify?: (message: string) => void;
+  };
+  return typeof docWithNotify.ariaNotify === "function";
+}
 
 function ToastToneIcon({ tone }: { tone: ToastTone }) {
   const iconProps = {
@@ -40,6 +51,8 @@ function ToastToneIcon({ tone }: { tone: ToastTone }) {
 export function ToastViewport({
   toasts,
   onDismiss,
+  onPauseTimers,
+  onResumeTimers,
   regionLabel = "Известия",
   dismissLabel = "Затвори известието",
   srAnnouncementLabel = "Съобщения за екранни четци",
@@ -48,6 +61,9 @@ export function ToastViewport({
   const closeButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const lastPromotedIdRef = useRef<string | undefined>(undefined);
+  const isHoveredRef = useRef(false);
+  const isFocusedRef = useRef(false);
+  const supportsAriaNotify = hasAriaNotify();
   const latestToast = toasts[toasts.length - 1];
   const announcement = latestToast
     ? latestToast.action
@@ -74,6 +90,8 @@ export function ToastViewport({
         lastPromotedIdRef.current = latestToast?.id;
       } else {
         lastPromotedIdRef.current = undefined;
+        isHoveredRef.current = false;
+        isFocusedRef.current = false;
         if (el.matches(":popover-open")) {
           el.hidePopover();
         }
@@ -84,17 +102,15 @@ export function ToastViewport({
   }, [toasts.length, latestToast?.id]);
 
   useEffect(() => {
-    if (!announcement) {
+    if (!announcement || !supportsAriaNotify) {
       return;
     }
 
     const docWithNotify = document as Document & {
       ariaNotify?: (message: string) => void;
     };
-    if (typeof docWithNotify.ariaNotify === "function") {
-      docWithNotify.ariaNotify(announcement);
-    }
-  }, [latestToast?.id, announcement]);
+    docWithNotify.ariaNotify?.(announcement);
+  }, [latestToast?.id, announcement, supportsAriaNotify]);
 
   const handleRegionFocusCapture = (event: FocusEvent<HTMLDivElement>) => {
     const region = regionRef.current;
@@ -105,6 +121,32 @@ export function ToastViewport({
       !region.contains(related)
     ) {
       previousFocusRef.current = related;
+    }
+    isFocusedRef.current = true;
+    onPauseTimers?.();
+  };
+
+  const handleRegionBlurCapture = (event: FocusEvent<HTMLDivElement>) => {
+    const region = regionRef.current;
+    const nextTarget = event.relatedTarget;
+    if (region && nextTarget instanceof Node && region.contains(nextTarget)) {
+      return;
+    }
+    isFocusedRef.current = false;
+    if (!isHoveredRef.current) {
+      onResumeTimers?.();
+    }
+  };
+
+  const handleMouseEnter = () => {
+    isHoveredRef.current = true;
+    onPauseTimers?.();
+  };
+
+  const handleMouseLeave = () => {
+    isHoveredRef.current = false;
+    if (!isFocusedRef.current) {
+      onResumeTimers?.();
     }
   };
 
@@ -133,13 +175,17 @@ export function ToastViewport({
 
   return (
     <>
-      <p className="visually-hidden">{srAnnouncementLabel}</p>
-      <div
-        className="visually-hidden"
-        aria-live={latestToast?.tone === "error" ? "assertive" : "polite"}
-      >
-        {announcement}
-      </div>
+      {!supportsAriaNotify ? (
+        <>
+          <p className="visually-hidden">{srAnnouncementLabel}</p>
+          <div
+            className="visually-hidden"
+            aria-live={latestToast?.tone === "error" ? "assertive" : "polite"}
+          >
+            {announcement}
+          </div>
+        </>
+      ) : null}
 
       <div
         ref={regionRef}
@@ -148,21 +194,27 @@ export function ToastViewport({
         aria-label={regionLabel}
         className={styles.region}
         onFocusCapture={handleRegionFocusCapture}
+        onBlurCapture={handleRegionBlurCapture}
+        onMouseEnter={handleMouseEnter}
+        onMouseLeave={handleMouseLeave}
       >
         {toasts.map((item, index) => (
-          <div
+          <Flex
             key={item.id}
             id={`toast-${item.id}`}
+            align="center"
+            justify="between"
+            gap={3}
             className={clsx(styles.toast, TONE_CLASSES[item.tone])}
           >
-            <div className={styles.body}>
-              <div className={styles.content}>
+            <Flex align="center" wrap gap={2} className={styles.body}>
+              <Flex align="start" gap={2} className={styles.content}>
                 <ToastToneIcon tone={item.tone} />
                 <span className="visually-hidden">
                   {TONE_LABELS[item.tone]}:{" "}
                 </span>
                 <span className={styles.message}>{item.message}</span>
-              </div>
+              </Flex>
 
               {item.action ? (
                 <Button
@@ -176,9 +228,9 @@ export function ToastViewport({
                   {item.action.label}
                 </Button>
               ) : null}
-            </div>
+            </Flex>
 
-            <button
+            <Button
               ref={(node) => {
                 if (node) {
                   closeButtonRefs.current.set(item.id, node);
@@ -186,14 +238,18 @@ export function ToastViewport({
                   closeButtonRefs.current.delete(item.id);
                 }
               }}
-              type="button"
+              variant="ghost"
+              size="sm"
+              iconOnly
               className={styles.close}
               aria-label={dismissLabel}
-              onClick={() => handleManualDismiss(item.id, index)}
+              onClick={() => {
+                handleManualDismiss(item.id, index);
+              }}
             >
               <X aria-hidden="true" size={16} />
-            </button>
-          </div>
+            </Button>
+          </Flex>
         ))}
       </div>
     </>

@@ -1,4 +1,4 @@
-import type { ComponentPropsWithoutRef, ElementType, ReactNode } from "react";
+import type { ComponentPropsWithRef, ElementType, ReactNode } from "react";
 
 export type FlexDirection = "row" | "column";
 export type FlexAlign = "start" | "center" | "end" | "stretch" | "baseline";
@@ -22,4 +22,4 @@ interface FlexOwnProps<C extends ElementType = "div"> {
 }
 
 export type FlexProps<C extends ElementType = "div"> = FlexOwnProps<C> &
-  DistributiveOmit<ComponentPropsWithoutRef<C>, keyof FlexOwnProps<C>>;
+  DistributiveOmit<ComponentPropsWithRef<C>, keyof FlexOwnProps<C>>;

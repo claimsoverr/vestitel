@@ -1,0 +1,163 @@
+@layer components {
+  .popover[popover] {
+    --popover-width: 20rem;
+
+    padding: var(--space-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    background-color: var(--color-surface);
+    color: var(--color-text);
+    box-shadow: var(--shadow-floating);
+    inline-size: min(var(--popover-width), calc(100vi - var(--space-6)));
+    max-inline-size: calc(100vi - var(--space-6));
+    white-space: normal;
+    overflow-wrap: break-word;
+    opacity: 0;
+    transition-property: opacity, translate, display, overlay;
+    transition-duration: var(--duration-fast);
+    transition-timing-function: var(--easing-standard);
+    transition-behavior: allow-discrete;
+
+    @media (prefers-reduced-motion: no-preference) {
+      translate: 0 4px;
+    }
+
+    &::backdrop {
+      background-color: transparent;
+      transition-property: background-color, display, overlay;
+      transition-duration: var(--duration-fast);
+      transition-timing-function: var(--easing-standard);
+      transition-behavior: allow-discrete;
+    }
+
+    &:popover-open {
+      display: grid;
+      gap: var(--space-3);
+      opacity: 1;
+      translate: 0 0;
+
+      @starting-style {
+        opacity: 0;
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
+        @starting-style {
+          translate: 0 4px;
+        }
+      }
+    }
+  }
+
+  @supports (position-area: block-end) {
+    .placementTop[popover] {
+      inset: auto;
+      margin: 0;
+      margin-block-end: var(--space-2);
+      position-area: block-start;
+      position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    }
+
+    .placementBottomStart[popover] {
+      inset: auto;
+      margin: 0;
+      margin-block-start: var(--space-2);
+      position-area: block-end span-inline-end;
+      position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    }
+
+    .placementBottomEnd[popover] {
+      inset: auto;
+      margin: 0;
+      margin-block-start: var(--space-2);
+      position-area: block-end span-inline-start;
+      position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    }
+  }
+
+  .placementSheet[popover] {
+    position: fixed;
+    inset: auto 0 0 0;
+    inline-size: 100%;
+    max-inline-size: 100%;
+    margin: 0;
+    padding: var(--space-4);
+    padding-block-end: calc(var(--space-5) + env(safe-area-inset-bottom, 0px));
+    border-inline: 0;
+    border-block-end: 0;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+
+    @media (prefers-reduced-motion: no-preference) {
+      translate: 0 12px;
+    }
+
+    &:popover-open {
+      gap: var(--space-4);
+
+      @media (prefers-reduced-motion: no-preference) {
+        @starting-style {
+          translate: 0 12px;
+        }
+      }
+
+      &::backdrop {
+        background-color: var(--color-backdrop);
+
+        @starting-style {
+          background-color: transparent;
+        }
+      }
+    }
+  }
+
+  @media (width < 36rem) {
+    .mobileSheet[popover] {
+      position: fixed;
+      inset: auto 0 0 0;
+      position-area: none;
+      position-try-fallbacks: none;
+      inline-size: 100%;
+      max-inline-size: 100%;
+      margin: 0;
+      border-inline: 0;
+      border-block-end: 0;
+      border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+      padding-block-end: calc(var(--space-5) + env(safe-area-inset-bottom, 0px));
+
+      @media (prefers-reduced-motion: no-preference) {
+        translate: 0 12px;
+      }
+
+      &:popover-open {
+        @media (prefers-reduced-motion: no-preference) {
+          @starting-style {
+            translate: 0 12px;
+          }
+        }
+
+        &::backdrop {
+          background-color: var(--color-backdrop);
+
+          @starting-style {
+            background-color: transparent;
+          }
+        }
+      }
+    }
+  }
+
+  .header {
+    min-inline-size: 0;
+  }
+
+  .title {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    align-self: center;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    line-height: 1.35;
+    color: var(--color-text-muted);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: break-word;
+  }
+}

@@ -15,6 +15,8 @@ export interface ToastItem {
 export interface ToastViewportProps {
   toasts: readonly ToastItem[];
   onDismiss: (id: string) => void;
+  onPauseTimers?: () => void;
+  onResumeTimers?: () => void;
   regionLabel?: string;
   dismissLabel?: string;
   srAnnouncementLabel?: string;

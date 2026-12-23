@@ -3,6 +3,13 @@ import type { ParsedDocument, ReaderSentence, VoiceId } from './types';
 const VOICE_TAG_EXACT_RE = /^\[\s*(мъжки|мъж|man|женски|жена|woman)\s*\]$/i;
 const VOICE_TAG_GLOBAL_RE = /\[\s*(мъжки|мъж|man|женски|жена|woman)\s*\]/gi;
 const EN_TAG_EXACT_RE = /^\[\/?en\]$/i;
+const EN_BLOCK_RE = /\[en\][\s\S]*?\[\/en\]/gi;
+
+const MAX_SENTENCE_CHARS = 240;
+const MIN_CLAUSE_CHARS = 40;
+const STRONG_CLAUSE_SPLIT_RE = /[;:—–]\s+/g;
+const COMMA_CLAUSE_SPLIT_RE = /,\s+/g;
+const WHITESPACE_SPLIT_RE = /\s+/g;
 
 const BRACKET_ANNOTATION_RE = /\[[^[\]\n]{1,60}\]/g;
 const FALLBACK_SENTENCE_SPLIT_RE = /(?<=[.!?…]["»“”')]*)\s+/u;
@@ -127,6 +134,132 @@ function shouldMergeWithNext(prev: string): boolean {
   return false;
 }
 
+function findBestSplitIndex(
+  text: string,
+  pattern: RegExp,
+  offsetFromMatch: number,
+  minPos: number,
+  maxPos: number,
+  target: number,
+  protectedRanges: ReadonlyArray<readonly [number, number]>
+): number | null {
+  let best: number | null = null;
+  let bestDist = Infinity;
+
+  const isProtected = (pos: number): boolean =>
+    protectedRanges.some(([start, end]) => pos > start && pos < end);
+
+  pattern.lastIndex = 0;
+  for (const match of text.matchAll(pattern)) {
+    const matchIndex = match.index ?? 0;
+    const splitPos = matchIndex + offsetFromMatch;
+    if (splitPos < minPos || splitPos > maxPos) {
+      continue;
+    }
+    if (isProtected(splitPos)) {
+      continue;
+    }
+    const dist = Math.abs(splitPos - target);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = splitPos;
+    }
+  }
+
+  return best;
+}
+
+function splitLongSentence(sentence: string): string[] {
+  if (sentence.length <= MAX_SENTENCE_CHARS) {
+    return [sentence];
+  }
+
+  const parts: string[] = [];
+  let remaining = sentence;
+
+  while (remaining.length > MAX_SENTENCE_CHARS) {
+    const protectedRanges: Array<[number, number]> = [];
+    EN_BLOCK_RE.lastIndex = 0;
+    for (const match of remaining.matchAll(EN_BLOCK_RE)) {
+      const start = match.index ?? 0;
+      protectedRanges.push([start, start + match[0].length]);
+    }
+
+    const partsNeeded = Math.ceil(remaining.length / MAX_SENTENCE_CHARS);
+    const target = Math.min(
+      MAX_SENTENCE_CHARS,
+      Math.ceil(remaining.length / partsNeeded)
+    );
+    const maxBalanced = Math.min(
+      MAX_SENTENCE_CHARS,
+      remaining.length - MIN_CLAUSE_CHARS
+    );
+
+    const searchLimits =
+      maxBalanced < MAX_SENTENCE_CHARS
+        ? [maxBalanced, MAX_SENTENCE_CHARS]
+        : [MAX_SENTENCE_CHARS];
+
+    let splitPos: number | null = null;
+    for (const maxPos of searchLimits) {
+      splitPos =
+        findBestSplitIndex(
+          remaining,
+          STRONG_CLAUSE_SPLIT_RE,
+          1,
+          MIN_CLAUSE_CHARS,
+          maxPos,
+          target,
+          protectedRanges
+        ) ??
+        findBestSplitIndex(
+          remaining,
+          COMMA_CLAUSE_SPLIT_RE,
+          1,
+          MIN_CLAUSE_CHARS,
+          maxPos,
+          target,
+          protectedRanges
+        ) ??
+        findBestSplitIndex(
+          remaining,
+          WHITESPACE_SPLIT_RE,
+          0,
+          MIN_CLAUSE_CHARS,
+          maxPos,
+          target,
+          protectedRanges
+        );
+      if (splitPos !== null) {
+        break;
+      }
+    }
+
+    if (splitPos === null) {
+      parts.push(remaining);
+      remaining = '';
+      break;
+    }
+
+    const left = remaining.slice(0, splitPos).trim();
+    const right = remaining.slice(splitPos).trim();
+    if (left.length === 0 || right.length >= remaining.length) {
+      parts.push(remaining);
+      remaining = '';
+      break;
+    }
+
+    parts.push(left);
+    remaining = right;
+  }
+
+  if (remaining.length > 0) {
+    parts.push(remaining);
+  }
+
+  return parts;
+}
+
 export function splitIntoSentences(text: string): string[] {
   const normalized = text.replace(/\s+/g, ' ').trim();
   if (normalized.length === 0) {
@@ -150,13 +283,18 @@ export function splitIntoSentences(text: string): string[] {
     }
   }
 
-  const sentences: string[] = [];
+  const merged: string[] = [];
   for (const part of rawSegments) {
-    if (sentences.length > 0 && shouldMergeWithNext(sentences[sentences.length - 1])) {
-      sentences[sentences.length - 1] = `${sentences[sentences.length - 1]} ${part}`;
+    if (merged.length > 0 && shouldMergeWithNext(merged[merged.length - 1])) {
+      merged[merged.length - 1] = `${merged[merged.length - 1]} ${part}`;
     } else {
-      sentences.push(part);
+      merged.push(part);
     }
+  }
+
+  const sentences: string[] = [];
+  for (const sentence of merged) {
+    sentences.push(...splitLongSentence(sentence));
   }
 
   return sentences;

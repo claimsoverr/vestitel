@@ -252,6 +252,9 @@ export class TtsEngine {
     let totalSamples = 0;
 
     for await (const chunk of this.stream(text, options)) {
+      if (chunk.pcm.length === 0) {
+        continue;
+      }
       sampleRate = chunk.sampleRate;
       const gap = new Float32Array(Math.round(0.18 * sampleRate));
       chunks.push(chunk.pcm, gap);

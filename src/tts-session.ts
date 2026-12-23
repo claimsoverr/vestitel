@@ -12,7 +12,8 @@ import {
   type VoiceId,
 } from './tts-engine';
 
-const MAX_PREFETCH = 3;
+const MIN_PREFETCH_SECONDS = 20;
+const MAX_PREFETCH_SENTENCES = 12;
 const KEEP_AWAKE_STORAGE_KEY = 'vestitel:keep-awake';
 const MEDIA_TITLE_MAX_LEN = 72;
 
@@ -157,6 +158,8 @@ export class TtsSession {
   private playbackGeneration = 0;
   private activeSentenceIndex: number | null = null;
   private cursorSentenceIndex: number | null = null;
+  private synthesizingIndex: number | null = null;
+  private synthesizingPhase: 'stress' | 'synth' = 'synth';
   private activeSettingsKey = '';
   private pendingResumeIndex: number | null = null;
   private errorSeq = 0;
@@ -279,6 +282,30 @@ export class TtsSession {
         activeSentence,
         cursorSentenceIndex: this.cursorSentenceIndex,
         run: nextRun,
+        controls: this.computeControls(),
+      });
+    };
+
+    this.player.onUnderrun = () => {
+      const targetIndex = this.synthesizingIndex ?? this.activeSentenceIndex;
+      if (targetIndex === null || this.currentDoc.sentences.length === 0) {
+        return;
+      }
+      this.activeSentenceIndex = targetIndex;
+      this.cursorSentenceIndex = targetIndex;
+      this.updateSnapshot({
+        activeSentence: {
+          index: targetIndex,
+          loading: true,
+          scrollSeq: ++this.scrollSeq,
+        },
+        cursorSentenceIndex: targetIndex,
+        run: {
+          message: this.formatSynthesizingMessage(this.synthesizingPhase),
+          current: targetIndex + 1,
+          total: this.currentDoc.sentences.length,
+          indeterminate: true,
+        },
         controls: this.computeControls(),
       });
     };
@@ -887,17 +914,24 @@ export class TtsSession {
 
     try {
       for (let i = start; i < doc.sentences.length; i++) {
-        await this.player.waitForQueueSpace(MAX_PREFETCH, controller.signal);
+        await this.player.waitForQueueSpace(
+          MIN_PREFETCH_SECONDS,
+          MAX_PREFETCH_SENTENCES,
+          controller.signal,
+        );
         if (gen !== this.playbackGeneration || controller.signal.aborted) {
           break;
         }
 
         const cached = this.audioCache.get(i);
         if (cached) {
+          this.synthesizingIndex = null;
           this.player.enqueue(i, cached.pcm, cached.sampleRate);
           continue;
         }
 
+        this.synthesizingIndex = i;
+        this.synthesizingPhase = 'stress';
         const item = doc.sentences[i];
         const result = await this.engine.synthesizeOne(item.synthText, {
           voice: item.voice,
@@ -908,11 +942,33 @@ export class TtsSession {
             if (gen !== this.playbackGeneration || controller.signal.aborted) {
               return;
             }
-            if (this.player.currentSentenceIndex === null) {
+            this.synthesizingPhase = phase;
+            if (
+              this.player.currentSentenceIndex === null ||
+              this.player.isStarved
+            ) {
+              const needsLoadingUpdate =
+                this.snapshot.activeSentence?.index !== i ||
+                !this.snapshot.activeSentence.loading;
+              if (needsLoadingUpdate) {
+                this.activeSentenceIndex = i;
+                this.cursorSentenceIndex = i;
+              }
               this.updateSnapshot({
+                ...(needsLoadingUpdate
+                  ? {
+                      activeSentence: {
+                        index: i,
+                        loading: true,
+                        scrollSeq: ++this.scrollSeq,
+                      },
+                      cursorSentenceIndex: i,
+                    }
+                  : {}),
                 run: {
-                  message:
-                    phase === 'stress' ? 'Поставям ударения…' : 'Синтезирам…',
+                  message: this.formatSynthesizingMessage(phase),
+                  current: i + 1,
+                  total: doc.sentences.length,
                   indeterminate: true,
                 },
               });
@@ -933,6 +989,7 @@ export class TtsSession {
           sampleRate: result.sampleRate,
         };
         this.audioCache.set(i, entry);
+        this.synthesizingIndex = null;
         this.player.enqueue(i, entry.pcm, entry.sampleRate);
       }
 
@@ -967,14 +1024,20 @@ export class TtsSession {
     } finally {
       if (this.abortController === controller) {
         this.abortController = null;
+        this.synthesizingIndex = null;
       }
       this.updateSnapshot({ controls: this.computeControls() });
     }
   }
 
+  private formatSynthesizingMessage(phase: 'stress' | 'synth'): string {
+    return phase === 'stress' ? 'Поставям ударения…' : 'Синтезирам…';
+  }
+
   private stopPlayback(runLabel: string | null, preserveCursor: boolean): void {
     this.pendingResumeIndex = null;
     this.activeSentenceIndex = null;
+    this.synthesizingIndex = null;
     if (!preserveCursor) {
       this.cursorSentenceIndex = null;
     }
@@ -1014,6 +1077,7 @@ export class TtsSession {
       this.playbackGeneration++;
       this.abortController?.abort();
       this.abortController = null;
+      this.synthesizingIndex = null;
       this.player.stop();
       this.pendingResumeIndex = resumeIdx;
       this.activeSentenceIndex = resumeIdx;

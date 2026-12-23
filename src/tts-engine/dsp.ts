@@ -3,6 +3,11 @@ const END_PAUSE_SECONDS: Record<string, number> = {
   '?': 0.8,
   '!': 0.8,
   '…': 1.05,
+  ';': 0.3,
+  ':': 0.3,
+  '—': 0.2,
+  '–': 0.2,
+  ',': 0.15,
 };
 
 export function fitSentencePause(

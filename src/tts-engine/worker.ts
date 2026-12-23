@@ -437,6 +437,13 @@ async function synthesizeSentence(
     }
   }
 
+  const hasPhoneme = ids.some(
+    (id, idx) => idx > 0 && id !== spaceTokenId && !punctuationIds.has(id)
+  );
+  if (!hasPhoneme) {
+    return new Float32Array(0);
+  }
+
   const length = ids.length;
   const voiceFeed: Record<string, ort.Tensor> = hasVoiceInput
     ? { voice: int64Tensor([voiceIndex], [1]) }

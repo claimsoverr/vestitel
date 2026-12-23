@@ -59,6 +59,7 @@ export class StreamPlayer {
   onChange?: () => void;
   onActiveSentenceChange?: (sentenceIndex: number | null) => void;
   onComplete?: () => void;
+  onUnderrun?: () => void;
   onExternalPause?: () => void;
   onExternalResume?: () => void;
 
@@ -72,6 +73,17 @@ export class StreamPlayer {
 
   get currentSentenceIndex(): number | null {
     return this.activeSentenceIndex;
+  }
+
+  get bufferedSeconds(): number {
+    if (!this.ctx || this.activeSources.size === 0) {
+      return 0;
+    }
+    return Math.max(0, this.scheduledUntil - this.ctx.currentTime);
+  }
+
+  get isStarved(): boolean {
+    return this.streaming && this.activeSources.size === 0;
   }
 
   async start(): Promise<void> {
@@ -129,6 +141,15 @@ export class StreamPlayer {
         this.completePlayback();
         return;
       }
+      if (this.activeSources.size === 0 && this.streaming) {
+        this.timeline = [];
+        this.activeSentenceIndex = null;
+        if (this.onUnderrun) {
+          this.onUnderrun();
+        }
+        this.notify();
+        return;
+      }
       this.syncActiveSentence();
       this.notify();
     };
@@ -138,10 +159,24 @@ export class StreamPlayer {
     this.notify();
   }
 
-  async waitForQueueSpace(maxQueued: number, signal?: AbortSignal): Promise<void> {
-    while (this.streaming && this.activeSources.size >= maxQueued && !signal?.aborted) {
+  async waitForQueueSpace(
+    minBufferedSeconds: number,
+    maxQueuedSentences: number,
+    signal?: AbortSignal
+  ): Promise<void> {
+    while (
+      this.streaming &&
+      !signal?.aborted &&
+      (this.activeSources.size >= maxQueuedSentences ||
+        this.bufferedSeconds >= minBufferedSeconds)
+    ) {
       await new Promise<void>((resolve) => {
+        let timerId: ReturnType<typeof setTimeout> | null = null;
         const done = (): void => {
+          if (timerId !== null) {
+            clearTimeout(timerId);
+            timerId = null;
+          }
           this.queueWaiters.delete(done);
           if (signal) {
             signal.removeEventListener('abort', done);
@@ -151,6 +186,17 @@ export class StreamPlayer {
         this.queueWaiters.add(done);
         if (signal) {
           signal.addEventListener('abort', done, { once: true });
+        }
+        if (
+          !this.paused &&
+          this.activeSources.size < maxQueuedSentences &&
+          this.bufferedSeconds >= minBufferedSeconds
+        ) {
+          const waitMs = Math.max(
+            25,
+            Math.ceil((this.bufferedSeconds - minBufferedSeconds) * 1000) + 25
+          );
+          timerId = setTimeout(done, waitMs);
         }
       });
     }
@@ -188,6 +234,7 @@ export class StreamPlayer {
       await this.ctx.resume();
     }
     this.paused = false;
+    this.flushQueueWaiters();
     this.syncActiveSentence();
     this.startTracking();
     this.notify();

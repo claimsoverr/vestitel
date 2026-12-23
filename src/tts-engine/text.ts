@@ -50,10 +50,11 @@ function sanitizeInputText(raw: string): string {
 function splitParagraphByVoiceTags(
   paragraph: string,
   initialVoice: VoiceId
-): { segments: VoiceSegment[]; nextVoice: VoiceId } {
+): { segments: VoiceSegment[]; nextVoice: VoiceId; foundVoiceTag: boolean } {
   const segments: VoiceSegment[] = [];
   let currentVoice: VoiceId = initialVoice;
   let lastIndex = 0;
+  let foundVoiceTag = false;
 
   const pushSegment = (voice: VoiceId, rawSlice: string): void => {
     const trimmed = rawSlice.trim();
@@ -63,6 +64,7 @@ function splitParagraphByVoiceTags(
   };
 
   for (const match of paragraph.matchAll(VOICE_TAG_GLOBAL_RE)) {
+    foundVoiceTag = true;
     const matchIndex = match.index ?? 0;
     pushSegment(currentVoice, paragraph.slice(lastIndex, matchIndex));
     currentVoice = normalizeVoiceTag(match[1]);
@@ -73,6 +75,7 @@ function splitParagraphByVoiceTags(
   return {
     segments,
     nextVoice: currentVoice,
+    foundVoiceTag,
   };
 }
 
@@ -82,17 +85,25 @@ export function parseDocument(rawText: string, defaultVoice: VoiceId): ParsedDoc
     return {
       sentences: [],
       paragraphCount: 0,
+      hasVoiceTags: false,
     };
   }
 
   const rawParagraphs = cleaned.split(/\r?\n+/);
   let currentVoice: VoiceId = defaultVoice;
   let paragraphIndex = 0;
+  let hasVoiceTags = false;
   const sentences: ReaderSentence[] = [];
 
   for (const rawParagraph of rawParagraphs) {
-    const { segments, nextVoice } = splitParagraphByVoiceTags(rawParagraph, currentVoice);
+    const { segments, nextVoice, foundVoiceTag } = splitParagraphByVoiceTags(
+      rawParagraph,
+      currentVoice
+    );
     currentVoice = nextVoice;
+    if (foundVoiceTag) {
+      hasVoiceTags = true;
+    }
     const beforeCount = sentences.length;
 
     for (const segment of segments) {
@@ -118,6 +129,7 @@ export function parseDocument(rawText: string, defaultVoice: VoiceId): ParsedDoc
   return {
     sentences,
     paragraphCount: paragraphIndex,
+    hasVoiceTags,
   };
 }
 

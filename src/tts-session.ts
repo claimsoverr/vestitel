@@ -15,11 +15,28 @@ import {
 const MIN_PREFETCH_SECONDS = 20;
 const MAX_PREFETCH_SENTENCES = 12;
 const KEEP_AWAKE_STORAGE_KEY = 'vestitel:keep-awake';
+const VOICE_STORAGE_KEY = 'vestitel:voice';
+const SPEED_STORAGE_KEY = 'vestitel:speed';
 const MEDIA_TITLE_MAX_LEN = 72;
+
+export const SPEED_PRESETS = [
+  0.75,
+  0.9,
+  1,
+  1.1,
+  1.25,
+  1.5,
+  1.75,
+  2,
+  2.5,
+] as const;
+
+const DEFAULT_SPEED_INDEX = SPEED_PRESETS.indexOf(1);
 
 const EMPTY_DOCUMENT: ParsedDocument = {
   sentences: [],
   paragraphCount: 0,
+  hasVoiceTags: false,
 };
 
 export type UiMode = 'edit' | 'reader';
@@ -56,6 +73,7 @@ export interface ExportState {
 export interface ControlsState {
   isReady: boolean;
   isSynthesizing: boolean;
+  isBuffering: boolean;
   isStreaming: boolean;
   isPaused: boolean;
   isExporting: boolean;
@@ -93,24 +111,41 @@ export interface TtsSessionSnapshot {
   errorEvent: SessionErrorEvent | null;
 }
 
-function readKeepAwakePref(): boolean {
+function readStorage(key: string): string | null {
   try {
-    return localStorage.getItem(KEEP_AWAKE_STORAGE_KEY) === '1';
+    return localStorage.getItem(key);
   } catch {
-    return false;
+    return null;
   }
 }
 
-function writeKeepAwakePref(enabled: boolean): void {
+function writeStorage(key: string, value: string | null): void {
   try {
-    if (enabled) {
-      localStorage.setItem(KEEP_AWAKE_STORAGE_KEY, '1');
+    if (value === null) {
+      localStorage.removeItem(key);
     } else {
-      localStorage.removeItem(KEEP_AWAKE_STORAGE_KEY);
+      localStorage.setItem(key, value);
     }
   } catch {
     // Ignore storage access errors.
   }
+}
+
+function readInitialSettings(): UiSettings {
+  const storedVoice = readStorage(VOICE_STORAGE_KEY);
+  const voice: VoiceId =
+    storedVoice === 'woman' || storedVoice === 'man'
+      ? storedVoice
+      : DEFAULT_VOICE;
+
+  const rawSpeed = readStorage(SPEED_STORAGE_KEY);
+  const parsedSpeed = rawSpeed !== null ? Number(rawSpeed) : NaN;
+  const speed =
+    Number.isFinite(parsedSpeed) && parsedSpeed >= 0.5 && parsedSpeed <= 3
+      ? parsedSpeed
+      : 1;
+
+  return { voice, speed };
 }
 
 function truncateMediaTitle(text: string): string {
@@ -128,6 +163,10 @@ function getSettingsKey(settings: UiSettings): string {
   return `${settings.voice}|${settings.speed}`;
 }
 
+function getCacheKey(settings: UiSettings, rawText: string): string {
+  return `${getSettingsKey(settings)}\0${rawText}`;
+}
+
 function formatSentenceStatus(
   index: number,
   total: number,
@@ -143,6 +182,8 @@ export class TtsSession {
   private keepAwakeEnabled = false;
   private lastMediaPlaybackState: MediaSessionPlaybackState | null = null;
   private lastMediaMetadataKey = '';
+  private cachedMediaArtworkBase = '';
+  private cachedMediaArtwork: MediaImage[] | undefined;
   private engine: TtsEngine | null = null;
   private baseUrl = '/';
   private initPromise: Promise<void> | null = null;
@@ -174,7 +215,7 @@ export class TtsSession {
     mode: 'edit',
     text: '',
     document: EMPTY_DOCUMENT,
-    settings: { voice: DEFAULT_VOICE, speed: 1 },
+    settings: readInitialSettings(),
     activeSentence: null,
     cursorSentenceIndex: null,
     pendingEditorSelection: null,
@@ -183,6 +224,7 @@ export class TtsSession {
     controls: {
       isReady: false,
       isSynthesizing: false,
+      isBuffering: false,
       isStreaming: false,
       isPaused: false,
       isExporting: false,
@@ -211,7 +253,7 @@ export class TtsSession {
       },
       onError: () => {
         this.keepAwakeEnabled = false;
-        writeKeepAwakePref(false);
+        writeStorage(KEEP_AWAKE_STORAGE_KEY, null);
         this.wakeLock.setDesired(false);
         this.updateSnapshot({
           keepAwake: {
@@ -227,7 +269,8 @@ export class TtsSession {
       },
     });
 
-    this.keepAwakeEnabled = this.wakeLock.supported && readKeepAwakePref();
+    this.keepAwakeEnabled =
+      this.wakeLock.supported && readStorage(KEEP_AWAKE_STORAGE_KEY) === '1';
     this.snapshot = {
       ...this.snapshot,
       keepAwake: {
@@ -264,19 +307,11 @@ export class TtsSession {
             }
           : null;
 
-      let nextRun = this.snapshot.run;
-      if (index !== null && this.currentDoc.sentences.length > 0) {
-        nextRun = {
-          message: formatSentenceStatus(
-            index,
-            this.currentDoc.sentences.length,
-            this.player.isPaused,
-          ),
-          current: index + 1,
-          total: this.currentDoc.sentences.length,
-          indeterminate: false,
-        };
-      }
+      const nextRun =
+        index !== null
+          ? (this.makeSentenceRun(index, this.player.isPaused) ??
+            this.snapshot.run)
+          : this.snapshot.run;
 
       this.updateSnapshot({
         activeSentence,
@@ -294,18 +329,10 @@ export class TtsSession {
       this.activeSentenceIndex = targetIndex;
       this.cursorSentenceIndex = targetIndex;
       this.updateSnapshot({
-        activeSentence: {
-          index: targetIndex,
-          loading: true,
-          scrollSeq: ++this.scrollSeq,
-        },
-        cursorSentenceIndex: targetIndex,
-        run: {
-          message: this.formatSynthesizingMessage(this.synthesizingPhase),
-          current: targetIndex + 1,
-          total: this.currentDoc.sentences.length,
-          indeterminate: true,
-        },
+        ...this.makeLoadingUpdate(
+          targetIndex,
+          this.formatSynthesizingMessage(this.synthesizingPhase),
+        ),
         controls: this.computeControls(),
       });
     };
@@ -366,6 +393,10 @@ export class TtsSession {
       return;
     }
 
+    if (this.player.isActive || this.abortController !== null) {
+      this.stopPlayback(null, false);
+    }
+
     this.pendingResumeIndex = null;
     this.activeSentenceIndex = null;
     this.activeSettingsKey = '';
@@ -402,30 +433,7 @@ export class TtsSession {
 
     if (mode === 'edit') {
       const keepIndex = this.activeSentenceIndex ?? this.cursorSentenceIndex;
-      this.stopPlayback(null, keepIndex !== null);
-      this.cursorSentenceIndex =
-        keepIndex !== null && doc.sentences.length > 0
-          ? Math.max(0, Math.min(keepIndex, doc.sentences.length - 1))
-          : null;
-
-      const span =
-        this.cursorSentenceIndex !== null
-          ? findSentenceSpanInRawText(
-              this.snapshot.text,
-              doc.sentences,
-              this.cursorSentenceIndex,
-            )
-          : null;
-
-      this.updateSnapshot({
-        mode: 'edit',
-        document: doc,
-        cursorSentenceIndex: this.cursorSentenceIndex,
-        pendingEditorSelection: span
-          ? { ...span, seq: ++this.selectionSeq }
-          : null,
-        controls: this.computeControls(),
-      });
+      this.enterEditMode(doc, keepIndex);
       return true;
     }
 
@@ -457,10 +465,6 @@ export class TtsSession {
     return true;
   }
 
-  restart(): boolean {
-    return this.synthesize();
-  }
-
   togglePlay(): void {
     if (this.snapshot.modelPhase === 'error') {
       this.retryInit();
@@ -471,7 +475,7 @@ export class TtsSession {
       return;
     }
 
-    if (this.player.isActive || this.pendingResumeIndex !== null) {
+    if (this.player.hasQueuedAudio || this.pendingResumeIndex !== null) {
       this.togglePause();
       return;
     }
@@ -498,16 +502,8 @@ export class TtsSession {
       this.snapshot.text,
       this.snapshot.settings.voice,
     );
-    if (doc.sentences.length === 0) {
-      return;
-    }
-
-    const base =
-      this.activeSentenceIndex ??
-      this.cursorSentenceIndex ??
-      (delta > 0 ? -1 : 0);
-    const nextIndex = base + delta;
-    if (nextIndex < 0 || nextIndex >= doc.sentences.length) {
+    const nextIndex = this.getStepTarget(delta, doc.sentences.length);
+    if (nextIndex === null) {
       return;
     }
 
@@ -523,6 +519,18 @@ export class TtsSession {
     });
   }
 
+  stepSpeed(delta: -1 | 1): void {
+    const idx = SPEED_PRESETS.indexOf(
+      this.snapshot.settings.speed as (typeof SPEED_PRESETS)[number],
+    );
+    const currentIdx = idx === -1 ? DEFAULT_SPEED_INDEX : idx;
+    const nextIdx = Math.max(
+      0,
+      Math.min(SPEED_PRESETS.length - 1, currentIdx + delta),
+    );
+    this.updateSettings({ speed: SPEED_PRESETS[nextIdx] });
+  }
+
   editSentence(index: number): void {
     const doc = this.ensureDocument(
       this.snapshot.text,
@@ -532,26 +540,7 @@ export class TtsSession {
       this.setMode('edit');
       return;
     }
-
-    const clamped = Math.max(0, Math.min(index, doc.sentences.length - 1));
-    this.cursorSentenceIndex = clamped;
-    this.stopPlayback(null, true);
-
-    const span = findSentenceSpanInRawText(
-      this.snapshot.text,
-      doc.sentences,
-      clamped,
-    );
-
-    this.updateSnapshot({
-      mode: 'edit',
-      document: doc,
-      cursorSentenceIndex: clamped,
-      pendingEditorSelection: span
-        ? { ...span, seq: ++this.selectionSeq }
-        : null,
-      controls: this.computeControls(),
-    });
+    this.enterEditMode(doc, index);
   }
 
   clearResumeBookmark(): void {
@@ -601,7 +590,7 @@ export class TtsSession {
       return;
     }
     this.keepAwakeEnabled = enabled;
-    writeKeepAwakePref(enabled);
+    writeStorage(KEEP_AWAKE_STORAGE_KEY, enabled ? '1' : null);
     this.updateSnapshot({
       keepAwake: {
         supported: this.wakeLock.supported,
@@ -628,6 +617,9 @@ export class TtsSession {
     const speed = Number.isFinite(rawSpeed) && rawSpeed > 0 ? rawSpeed : 1;
 
     const nextSettings: UiSettings = { voice, speed };
+    writeStorage(VOICE_STORAGE_KEY, voice);
+    writeStorage(SPEED_STORAGE_KEY, String(speed));
+
     const doc = this.ensureDocument(this.snapshot.text, nextSettings.voice);
     this.updateSnapshot({
       settings: nextSettings,
@@ -655,7 +647,7 @@ export class TtsSession {
 
     const controller = new AbortController();
     this.exportAbortController = controller;
-    const expectedCacheKey = `${getSettingsKey(settings)}\0${rawText}`;
+    const expectedCacheKey = getCacheKey(settings, rawText);
     const total = doc.sentences.length;
     const chunks: Float32Array[] = [];
     let sampleRate = 24000;
@@ -752,6 +744,82 @@ export class TtsSession {
       exportState: null,
       controls: this.computeControls(),
     });
+  }
+
+  private enterEditMode(doc: ParsedDocument, targetIndex: number | null): void {
+    this.stopPlayback(null, targetIndex !== null);
+    this.cursorSentenceIndex =
+      targetIndex !== null && doc.sentences.length > 0
+        ? Math.max(0, Math.min(targetIndex, doc.sentences.length - 1))
+        : null;
+
+    const span =
+      this.cursorSentenceIndex !== null
+        ? findSentenceSpanInRawText(
+            this.snapshot.text,
+            doc.sentences,
+            this.cursorSentenceIndex,
+          )
+        : null;
+
+    this.updateSnapshot({
+      mode: 'edit',
+      document: doc,
+      cursorSentenceIndex: this.cursorSentenceIndex,
+      pendingEditorSelection: span
+        ? { ...span, seq: ++this.selectionSeq }
+        : null,
+      controls: this.computeControls(),
+    });
+  }
+
+  private getStepTarget(delta: -1 | 1, total: number): number | null {
+    if (total === 0) {
+      return null;
+    }
+    const base =
+      this.activeSentenceIndex ??
+      this.cursorSentenceIndex ??
+      (delta > 0 ? -1 : 0);
+    const nextIndex = base + delta;
+    if (nextIndex < 0 || nextIndex >= total) {
+      return null;
+    }
+    return nextIndex;
+  }
+
+  private makeSentenceRun(index: number, paused: boolean): RunState | null {
+    const total = this.currentDoc.sentences.length;
+    if (total === 0) {
+      return null;
+    }
+    return {
+      message: formatSentenceStatus(index, total, paused),
+      current: index + 1,
+      total,
+      indeterminate: false,
+    };
+  }
+
+  private makeLoadingUpdate(
+    index: number,
+    message: string,
+  ): Pick<TtsSessionSnapshot, 'activeSentence' | 'cursorSentenceIndex' | 'run'> {
+    const total = this.currentDoc.sentences.length;
+    return {
+      activeSentence: {
+        index,
+        loading: true,
+        scrollSeq: ++this.scrollSeq,
+      },
+      cursorSentenceIndex: index,
+      run: {
+        message,
+        current: index + 1,
+        total,
+        indeterminate: true,
+      },
+    };
   }
 
   private async loadEngine(baseUrl: string): Promise<void> {
@@ -871,7 +939,7 @@ export class TtsSession {
     }
 
     const start = Math.max(0, Math.min(startIndex, doc.sentences.length - 1));
-    const nextCacheKey = `${getSettingsKey(settings)}\0${rawText}`;
+    const nextCacheKey = getCacheKey(settings, rawText);
     if (nextCacheKey !== this.cacheKey) {
       this.audioCache.clear();
       this.cacheKey = nextCacheKey;
@@ -894,16 +962,9 @@ export class TtsSession {
       mode: 'reader',
       document: doc,
       cursorSentenceIndex: start,
-      activeSentence: isUncachedStart
-        ? {
-            index: start,
-            loading: true,
-            scrollSeq: ++this.scrollSeq,
-          }
-        : this.snapshot.activeSentence,
-      run: isUncachedStart
-        ? { message: 'Поставям ударения…', indeterminate: true }
-        : this.snapshot.run,
+      ...(isUncachedStart
+        ? this.makeLoadingUpdate(start, 'Поставям ударения…')
+        : {}),
       controls: this.computeControls(),
     });
 
@@ -947,31 +1008,24 @@ export class TtsSession {
               this.player.currentSentenceIndex === null ||
               this.player.isStarved
             ) {
+              const message = this.formatSynthesizingMessage(phase);
               const needsLoadingUpdate =
                 this.snapshot.activeSentence?.index !== i ||
                 !this.snapshot.activeSentence.loading;
               if (needsLoadingUpdate) {
                 this.activeSentenceIndex = i;
                 this.cursorSentenceIndex = i;
+                this.updateSnapshot(this.makeLoadingUpdate(i, message));
+              } else {
+                this.updateSnapshot({
+                  run: {
+                    message,
+                    current: i + 1,
+                    total: doc.sentences.length,
+                    indeterminate: true,
+                  },
+                });
               }
-              this.updateSnapshot({
-                ...(needsLoadingUpdate
-                  ? {
-                      activeSentence: {
-                        index: i,
-                        loading: true,
-                        scrollSeq: ++this.scrollSeq,
-                      },
-                      cursorSentenceIndex: i,
-                    }
-                  : {}),
-                run: {
-                  message: this.formatSynthesizingMessage(phase),
-                  current: i + 1,
-                  total: doc.sentences.length,
-                  indeterminate: true,
-                },
-              });
             }
           },
         });
@@ -1084,20 +1138,6 @@ export class TtsSession {
       this.cursorSentenceIndex = resumeIdx;
       this.activeSettingsKey = nextKey;
 
-      const runState: RunState | null =
-        this.currentDoc.sentences.length > 0
-          ? {
-              message: formatSentenceStatus(
-                resumeIdx,
-                this.currentDoc.sentences.length,
-                true,
-              ),
-              current: resumeIdx + 1,
-              total: this.currentDoc.sentences.length,
-              indeterminate: false,
-            }
-          : this.snapshot.run;
-
       this.updateSnapshot({
         activeSentence: {
           index: resumeIdx,
@@ -1105,7 +1145,7 @@ export class TtsSession {
           scrollSeq: this.scrollSeq,
         },
         cursorSentenceIndex: resumeIdx,
-        run: runState,
+        run: this.makeSentenceRun(resumeIdx, true) ?? this.snapshot.run,
         controls: this.computeControls(),
       });
       return;
@@ -1120,17 +1160,21 @@ export class TtsSession {
 
   private computeControls(): ControlsState {
     const total = this.currentDoc.sentences.length;
-    const backBase = this.activeSentenceIndex ?? this.cursorSentenceIndex ?? 0;
-    const fwdBase = this.activeSentenceIndex ?? this.cursorSentenceIndex ?? -1;
+    const isSynthesizing = this.abortController !== null;
+    const isPaused = this.player.isPaused || this.pendingResumeIndex !== null;
 
     return {
       isReady: this.engine !== null,
-      isSynthesizing: this.abortController !== null,
+      isSynthesizing,
+      isBuffering:
+        isSynthesizing &&
+        !this.player.hasQueuedAudio &&
+        this.pendingResumeIndex === null,
       isStreaming: this.player.isActive || this.pendingResumeIndex !== null,
-      isPaused: this.player.isPaused || this.pendingResumeIndex !== null,
+      isPaused,
       isExporting: this.exportAbortController !== null,
-      canStepBackward: total > 0 && backBase - 1 >= 0,
-      canStepForward: total > 0 && fwdBase + 1 < total,
+      canStepBackward: this.getStepTarget(-1, total) !== null,
+      canStepForward: this.getStepTarget(1, total) !== null,
     };
   }
 
@@ -1147,18 +1191,11 @@ export class TtsSession {
 
   private syncStatusAfterPauseToggle(): void {
     const idx = this.player.currentSentenceIndex ?? this.activeSentenceIndex;
-    if (idx !== null && this.currentDoc.sentences.length > 0) {
+    const nextRun =
+      idx !== null ? this.makeSentenceRun(idx, this.player.isPaused) : null;
+    if (nextRun) {
       this.updateSnapshot({
-        run: {
-          message: formatSentenceStatus(
-            idx,
-            this.currentDoc.sentences.length,
-            this.player.isPaused,
-          ),
-          current: idx + 1,
-          total: this.currentDoc.sentences.length,
-          indeterminate: false,
-        },
+        run: nextRun,
         controls: this.computeControls(),
       });
       return;
@@ -1205,6 +1242,35 @@ export class TtsSession {
     bind('nexttrack', () => {
       this.stepSentence(1);
     });
+  }
+
+  private getMediaArtwork(): MediaImage[] | undefined {
+    if (typeof window === 'undefined') {
+      return undefined;
+    }
+    if (this.cachedMediaArtwork && this.cachedMediaArtworkBase === this.baseUrl) {
+      return this.cachedMediaArtwork;
+    }
+    this.cachedMediaArtworkBase = this.baseUrl;
+    this.cachedMediaArtwork = [
+      {
+        src: new URL(
+          `${this.baseUrl}icons/pwa-192x192.png`,
+          window.location.href,
+        ).href,
+        sizes: '192x192',
+        type: 'image/png',
+      },
+      {
+        src: new URL(
+          `${this.baseUrl}icons/pwa-512x512.png`,
+          window.location.href,
+        ).href,
+        sizes: '512x512',
+        type: 'image/png',
+      },
+    ];
+    return this.cachedMediaArtwork;
   }
 
   private syncPlaybackEnvironment(): void {
@@ -1260,32 +1326,11 @@ export class TtsSession {
     const metadataKey = `${title}\0${artist}\0${album}`;
 
     if (metadataKey !== this.lastMediaMetadataKey) {
-      const artwork =
-        typeof window !== 'undefined'
-          ? [
-              {
-                src: new URL(
-                  `${this.baseUrl}icons/pwa-192x192.png`,
-                  window.location.href,
-                ).href,
-                sizes: '192x192',
-                type: 'image/png',
-              },
-              {
-                src: new URL(
-                  `${this.baseUrl}icons/pwa-512x512.png`,
-                  window.location.href,
-                ).href,
-                sizes: '512x512',
-                type: 'image/png',
-              },
-            ]
-          : undefined;
       navigator.mediaSession.metadata = new MediaMetadata({
         title,
         artist,
         album,
-        artwork,
+        artwork: this.getMediaArtwork(),
       });
       this.lastMediaMetadataKey = metadataKey;
     }

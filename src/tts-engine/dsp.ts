@@ -30,7 +30,7 @@ export function fitSentencePause(
     }
   }
 
-  const rms = new Float32Array(numBlocks);
+  const meanSquare = new Float32Array(numBlocks);
   for (let b = 0; b < numBlocks; b++) {
     let energy = 0;
     const start = b * blockSize;
@@ -38,15 +38,15 @@ export function fitSentencePause(
     for (let i = start; i < end; i++) {
       energy += wav[i] * wav[i];
     }
-    rms[b] = Math.sqrt(energy / blockSize);
+    meanSquare[b] = energy / blockSize;
   }
 
+  const thresholdSq = (0.01 * peak) ** 2;
   const isLoud = (blockIndex: number): boolean => {
-    const prev = blockIndex > 0 ? rms[blockIndex - 1] ** 2 : 0;
-    const curr = rms[blockIndex] ** 2;
-    const next = blockIndex < numBlocks - 1 ? rms[blockIndex + 1] ** 2 : 0;
-    const smoothed = Math.sqrt((prev / 2 + curr + next / 2) / 2);
-    return smoothed > 0.01 * peak;
+    const prev = blockIndex > 0 ? meanSquare[blockIndex - 1] : 0;
+    const curr = meanSquare[blockIndex];
+    const next = blockIndex < numBlocks - 1 ? meanSquare[blockIndex + 1] : 0;
+    return (prev / 2 + curr + next / 2) / 2 > thresholdSq;
   };
 
   let firstLoud = 0;

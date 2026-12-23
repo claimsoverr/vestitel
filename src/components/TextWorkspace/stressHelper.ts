@@ -1,7 +1,8 @@
 const ACUTE = "\u0301";
 const CYRILLIC_LETTER_RE = /[\u0400-\u04FF]/;
 const BG_VOWEL_RE = /[аъоуеияюАЪОУЕИЯЮ]/;
-export const PLUS_VOWEL_RE = /\+([аъоуеияюАЪОУЕИЯЮ])/g;
+const PLUS_VOWEL_RE = /\+([аъоуеияюАЪОУЕИЯЮ])/g;
+const EN_WRAPPED_INNER_RE = /^\[en\][\s\S]*\[\/en\]$/i;
 
 function isWordChar(ch: string): boolean {
   return ch === ACUTE || CYRILLIC_LETTER_RE.test(ch);
@@ -11,8 +12,6 @@ export interface WordUnit {
   char: string;
   isVowel: boolean;
   isStressed: boolean;
-  rawStart: number;
-  rawEnd: number;
 }
 
 export interface ActiveWordStress {
@@ -25,20 +24,27 @@ export function applyStressShortcut(
   value: string,
   cursorPosition: number,
 ): { value: string; cursorPosition: number } | null {
-  PLUS_VOWEL_RE.lastIndex = 0;
-  if (!PLUS_VOWEL_RE.test(value)) {
+  let replaced = false;
+  let nextCursor = cursorPosition;
+
+  const nextValue = value.replace(
+    PLUS_VOWEL_RE,
+    (_match, vowel: string, offset: number) => {
+      replaced = true;
+      if (cursorPosition === offset + 1) {
+        nextCursor += 1;
+      }
+      return `${vowel}${ACUTE}`;
+    },
+  );
+
+  if (!replaced) {
     return null;
   }
-  PLUS_VOWEL_RE.lastIndex = 0;
-  const before = value
-    .slice(0, cursorPosition)
-    .replace(PLUS_VOWEL_RE, `$1${ACUTE}`);
-  const after = value
-    .slice(cursorPosition)
-    .replace(PLUS_VOWEL_RE, `$1${ACUTE}`);
+
   return {
-    value: before + after,
-    cursorPosition: before.length,
+    value: nextValue,
+    cursorPosition: Math.max(0, Math.min(nextCursor, nextValue.length)),
   };
 }
 
@@ -81,13 +87,10 @@ export function findActiveWordAtCursor(
       continue;
     }
     const hasAcute = i + 1 < wordEnd && text[i + 1] === ACUTE;
-    const rawEnd = hasAcute ? i + 2 : i + 1;
     units.push({
       char: ch,
       isVowel: BG_VOWEL_RE.test(ch),
       isStressed: hasAcute,
-      rawStart: i,
-      rawEnd,
     });
   }
 
@@ -146,11 +149,18 @@ export function insertVoiceMarker(
   const after = text.slice(selEnd);
 
   let prefix = "";
-  if (before.length > 0 && !before.endsWith("\n")) {
-    prefix = before.endsWith("\n\n") ? "" : "\n\n";
+  if (before.length > 0) {
+    if (before.endsWith("\n\n")) {
+      prefix = "";
+    } else if (before.endsWith("\n")) {
+      prefix = "\n";
+    } else {
+      prefix = "\n\n";
+    }
   }
 
-  const suffix = after.length > 0 && !/^\s/.test(after) ? " " : " ";
+  const startsWithInlineSpace = after.startsWith(" ") || after.startsWith("\t");
+  const suffix = startsWithInlineSpace ? "" : " ";
   const inserted = `${prefix}${marker}${suffix}`;
   const nextText = `${before}${inserted}${after}`;
   const nextCursor = before.length + inserted.length;
@@ -161,23 +171,34 @@ export function insertVoiceMarker(
   };
 }
 
+function getEnWrapMode(
+  text: string,
+  selStart: number,
+  selEnd: number,
+): "inner" | "outer" | null {
+  if (selEnd <= selStart) {
+    return null;
+  }
+  const selected = text.slice(selStart, selEnd);
+  if (EN_WRAPPED_INNER_RE.test(selected)) {
+    return "inner";
+  }
+  if (
+    selStart >= 4 &&
+    text.slice(selStart - 4, selStart).toLowerCase() === "[en]" &&
+    text.slice(selEnd, selEnd + 5).toLowerCase() === "[/en]"
+  ) {
+    return "outer";
+  }
+  return null;
+}
+
 export function isSelectionWrappedInEn(
   text: string,
   selStart: number,
   selEnd: number,
 ): boolean {
-  if (selEnd <= selStart) {
-    return false;
-  }
-  const selected = text.slice(selStart, selEnd);
-  if (/^\[en\][\s\S]*\[\/en\]$/i.test(selected)) {
-    return true;
-  }
-  return (
-    selStart >= 4 &&
-    text.slice(selStart - 4, selStart).toLowerCase() === "[en]" &&
-    text.slice(selEnd, selEnd + 5).toLowerCase() === "[/en]"
-  );
+  return getEnWrapMode(text, selStart, selEnd) !== null;
 }
 
 export function toggleEnglishMarker(
@@ -190,8 +211,9 @@ export function toggleEnglishMarker(
   }
 
   const selected = text.slice(selStart, selEnd);
+  const wrapMode = getEnWrapMode(text, selStart, selEnd);
 
-  if (/^\[en\][\s\S]*\[\/en\]$/i.test(selected)) {
+  if (wrapMode === "inner") {
     const inner = selected.slice(4, -5);
     return {
       nextText: `${text.slice(0, selStart)}${inner}${text.slice(selEnd)}`,
@@ -200,11 +222,7 @@ export function toggleEnglishMarker(
     };
   }
 
-  if (
-    selStart >= 4 &&
-    text.slice(selStart - 4, selStart).toLowerCase() === "[en]" &&
-    text.slice(selEnd, selEnd + 5).toLowerCase() === "[/en]"
-  ) {
+  if (wrapMode === "outer") {
     return {
       nextText: `${text.slice(0, selStart - 4)}${selected}${text.slice(selEnd + 5)}`,
       selStart: selStart - 4,

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { RefreshCw } from "lucide-react";
-import { AudioDock, SPEED_PRESETS } from "@/components/AudioDock";
+import { AudioDock } from "@/components/AudioDock";
 import { StudioHeader } from "@/components/StudioHeader";
 import { TextWorkspace } from "@/components/TextWorkspace";
+import { Alert, Button } from "@/components/ui";
 import { usePwa } from "@/hooks/usePwa";
 import { useTtsSession } from "@/hooks/useTtsSession";
 import { useNotifications } from "@/notifications";
@@ -32,10 +33,12 @@ export function App() {
   const { snapshot, session } = useTtsSession();
   const { needRefresh, updateApp, canInstall, promptInstall, isOffline } =
     usePwa();
-  const { notifyError, notifyInfo, notifySuccess } = useNotifications();
+  const { notifyError, notifyInfo, notifySuccess, dismiss } =
+    useNotifications();
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const readerRegionRef = useRef<HTMLDivElement | null>(null);
   const lastErrorIdRef = useRef<number | null>(null);
+  const undoToastIdRef = useRef<string | null>(null);
   const hasNotifiedOfflineRef = useRef(false);
   const [isUpdating, setIsUpdating] = useState(false);
 
@@ -86,6 +89,20 @@ export function App() {
     }
   }, [snapshot.errorEvent, snapshot.mode, notifyError, session]);
 
+  const dismissUndoToast = () => {
+    if (undoToastIdRef.current !== null) {
+      dismiss(undoToastIdRef.current);
+      undoToastIdRef.current = null;
+    }
+  };
+
+  const handleTextChange = (nextText: string) => {
+    if (nextText.trim().length > 0) {
+      dismissUndoToast();
+    }
+    session.setText(nextText);
+  };
+
   const handleModeChange = (nextMode: UiMode) => {
     if (nextMode === snapshot.mode) {
       return;
@@ -122,12 +139,14 @@ export function App() {
   };
 
   const handleClearWithUndo = (previousText: string) => {
+    dismissUndoToast();
     session.setText("");
     textareaRef.current?.focus();
-    notifyInfo("Текстът е изчистен.", {
+    undoToastIdRef.current = notifyInfo("Текстът е изчистен.", {
       action: {
         label: "Върни",
         onClick: () => {
+          undoToastIdRef.current = null;
           session.setText(previousText);
           requestAnimationFrame(() => {
             textareaRef.current?.focus();
@@ -135,18 +154,6 @@ export function App() {
         },
       },
     });
-  };
-
-  const handleSpeedStep = (delta: -1 | 1) => {
-    const idx = SPEED_PRESETS.indexOf(
-      snapshot.settings.speed as (typeof SPEED_PRESETS)[number],
-    );
-    const currentIdx = idx === -1 ? 2 : idx;
-    const nextIdx = Math.max(
-      0,
-      Math.min(SPEED_PRESETS.length - 1, currentIdx + delta),
-    );
-    session.updateSettings({ speed: SPEED_PRESETS[nextIdx] });
   };
 
   const handleExportWav = async () => {
@@ -164,7 +171,7 @@ export function App() {
     anchor.remove();
     window.setTimeout(() => {
       URL.revokeObjectURL(url);
-    }, 1000);
+    }, 10_000);
 
     notifySuccess("WAV аудиото е изтеглено.");
   };
@@ -183,20 +190,25 @@ export function App() {
       />
 
       {needRefresh ? (
-        <div className={styles.updateBanner} role="status" aria-live="polite">
-          <span className={styles.updateText}>
-            <RefreshCw size={14} aria-hidden="true" />
-            <span>Налична е нова версия.</span>
-          </span>
-          <button
-            type="button"
-            className={styles.updateButton}
-            disabled={isUpdating}
-            onClick={handleUpdateApp}
-          >
-            {isUpdating ? "Обновяване…" : "Обнови"}
-          </button>
-        </div>
+        <Alert
+          variant="accent"
+          compact
+          icon={<RefreshCw size={14} aria-hidden="true" />}
+          aria-live="polite"
+          action={
+            <Button
+              variant="primary"
+              size="sm"
+              shape="pill"
+              isLoading={isUpdating}
+              onClick={handleUpdateApp}
+            >
+              {isUpdating ? "Обновяване…" : "Обнови"}
+            </Button>
+          }
+        >
+          Налична е нова версия.
+        </Alert>
       ) : null}
 
       <main className={styles.mainContent}>
@@ -211,9 +223,7 @@ export function App() {
           isPaused={snapshot.controls.isPaused}
           textareaRef={textareaRef}
           readerRegionRef={readerRegionRef}
-          onTextChange={(nextText) => {
-            session.setText(nextText);
-          }}
+          onTextChange={handleTextChange}
           onClearWithUndo={handleClearWithUndo}
           onClearBookmark={() => {
             session.clearResumeBookmark();
@@ -230,7 +240,9 @@ export function App() {
           onStepSentence={(delta) => {
             session.stepSentence(delta);
           }}
-          onSpeedStep={handleSpeedStep}
+          onSpeedStep={(delta) => {
+            session.stepSpeed(delta);
+          }}
           onSelectSentence={(index) => {
             session.selectSentence(index);
           }}
@@ -260,6 +272,9 @@ export function App() {
         }}
         onStepSentence={(delta) => {
           session.stepSentence(delta);
+        }}
+        onStepSpeed={(delta) => {
+          session.stepSpeed(delta);
         }}
         onSettingsChange={(partial) => {
           session.updateSettings(partial);

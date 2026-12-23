@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import { clsx } from "clsx";
 import {
   Download,
@@ -13,17 +13,198 @@ import {
   SkipForward,
   SlidersHorizontal,
   Square,
-  X,
 } from "lucide-react";
-import { Spinner } from "@/components/ui";
-import { SPEED_PRESETS, type AudioDockProps } from "./AudioDock.types";
+import {
+  Button,
+  Flex,
+  Popover,
+  Progress,
+  SegmentedControl,
+  Spinner,
+  type ButtonVariant,
+  type SegmentedOption,
+} from "@/components/ui";
+import type { VoiceId } from "@/tts-engine";
+import { SPEED_PRESETS } from "@/tts-session";
+import type { AudioDockProps } from "./AudioDock.types";
 import styles from "./AudioDock.module.css";
+
+const VOICE_OPTIONS: readonly SegmentedOption<VoiceId>[] = [
+  { value: "woman", label: "Жена" },
+  { value: "man", label: "Мъж" },
+];
 
 function formatSpeed(value: number): string {
   if (Number.isInteger(value)) {
     return `${value},0`;
   }
   return String(value).replace(".", ",");
+}
+
+interface DockProgressState {
+  active: boolean;
+  value?: number;
+  max: number;
+  label: string;
+}
+
+function getProgressState(
+  modelPhase: AudioDockProps["modelPhase"],
+  modelStatus: AudioDockProps["modelStatus"],
+  run: AudioDockProps["run"],
+  exportState: AudioDockProps["exportState"],
+): DockProgressState {
+  if (exportState) {
+    return {
+      active: true,
+      value: exportState.current,
+      max: Math.max(1, exportState.total),
+      label: "Експорт на WAV аудио",
+    };
+  }
+  if (modelPhase === "loading" && modelStatus) {
+    return {
+      active: true,
+      value: modelStatus.progress,
+      max: 1,
+      label: modelStatus.message,
+    };
+  }
+  if (run && run.current !== undefined && run.total !== undefined) {
+    return {
+      active: true,
+      value: run.current,
+      max: Math.max(1, run.total),
+      label: run.message,
+    };
+  }
+  if (run?.indeterminate) {
+    return {
+      active: true,
+      value: undefined,
+      max: 1,
+      label: run.message,
+    };
+  }
+  return {
+    active: false,
+    value: 0,
+    max: 1,
+    label: "Готовност",
+  };
+}
+
+function getActiveStatusText(
+  modelPhase: AudioDockProps["modelPhase"],
+  modelStatus: AudioDockProps["modelStatus"],
+  run: AudioDockProps["run"],
+  exportState: AudioDockProps["exportState"],
+): string | null {
+  if (exportState) {
+    return `Експорт WAV · ${exportState.current} / ${exportState.total}`;
+  }
+  if (modelPhase === "error") {
+    return "Грешка при зареждане на модела";
+  }
+  if (modelPhase === "loading" && modelStatus) {
+    return modelStatus.message;
+  }
+  if (run) {
+    return run.message;
+  }
+  return null;
+}
+
+interface PrimaryButtonConfig {
+  variant: ButtonVariant;
+  icon: ReactNode;
+  label: string;
+  disabled?: boolean;
+  isLoading?: boolean;
+  onClick?: () => void;
+}
+
+function getPrimaryButtonConfig(props: {
+  modelPhase: AudioDockProps["modelPhase"];
+  modelStatus: AudioDockProps["modelStatus"];
+  controls: AudioDockProps["controls"];
+  sentenceCount: number;
+  cursorSentenceIndex: number | null;
+  onTogglePlay: () => void;
+  onRetryInit: () => void;
+}): PrimaryButtonConfig {
+  const {
+    modelPhase,
+    modelStatus,
+    controls,
+    sentenceCount,
+    cursorSentenceIndex,
+    onTogglePlay,
+    onRetryInit,
+  } = props;
+
+  if (modelPhase === "loading") {
+    const pct =
+      modelStatus?.progress !== undefined
+        ? ` ${Math.round(modelStatus.progress * 100)}%`
+        : "";
+    return {
+      variant: "subtle",
+      icon: null,
+      label: `Зареждам${pct}`,
+      disabled: true,
+      isLoading: true,
+    };
+  }
+
+  if (modelPhase === "error") {
+    return {
+      variant: "danger",
+      icon: <RotateCcw size={16} aria-hidden="true" />,
+      label: "Опитай отново",
+      onClick: onRetryInit,
+    };
+  }
+
+  if (controls.isPaused) {
+    return {
+      variant: "primary",
+      icon: <Play size={16} aria-hidden="true" />,
+      label: "Продължи",
+      onClick: onTogglePlay,
+    };
+  }
+
+  if (controls.isBuffering) {
+    return {
+      variant: "primary",
+      icon: <Spinner size="1em" />,
+      label: "Синтезирам…",
+      onClick: onTogglePlay,
+    };
+  }
+
+  if (controls.isStreaming) {
+    return {
+      variant: "primary",
+      icon: <Pause size={16} aria-hidden="true" />,
+      label: "Пауза",
+      onClick: onTogglePlay,
+    };
+  }
+
+  const label =
+    cursorSentenceIndex !== null && cursorSentenceIndex > 0
+      ? `От №${cursorSentenceIndex + 1}`
+      : "Слушай";
+
+  return {
+    variant: "primary",
+    icon: <Play size={16} aria-hidden="true" />,
+    label,
+    disabled: sentenceCount === 0,
+    onClick: onTogglePlay,
+  };
 }
 
 export function AudioDock({
@@ -41,6 +222,7 @@ export function AudioDock({
   onRetryInit,
   onStop,
   onStepSentence,
+  onStepSpeed,
   onSettingsChange,
   onExportWav,
   onCancelExport,
@@ -50,74 +232,23 @@ export function AudioDock({
   const mobileSheetId = useId();
   const singleVoice = availableVoices.length < 2;
 
-  const progressProps = (() => {
-    if (exportState) {
-      return {
-        active: true,
-        value: exportState.current,
-        max: Math.max(1, exportState.total),
-        label: "Експорт на WAV аудио",
-      };
-    }
-    if (modelPhase === "loading" && modelStatus) {
-      if (modelStatus.progress !== undefined) {
-        return {
-          active: true,
-          value: modelStatus.progress,
-          max: 1,
-          label: modelStatus.message,
-        };
-      }
-      return {
-        active: true,
-        value: undefined,
-        max: 1,
-        label: modelStatus.message,
-      };
-    }
-    if (run && run.current !== undefined && run.total !== undefined) {
-      return {
-        active: true,
-        value: run.current,
-        max: Math.max(1, run.total),
-        label: run.message,
-      };
-    }
-    if (run?.indeterminate) {
-      return {
-        active: true,
-        value: undefined,
-        max: 1,
-        label: run.message,
-      };
-    }
-    return {
-      active: false,
-      value: 0,
-      max: 1,
-      label: "Готовност",
-    };
-  })();
-
-  const statusText = (() => {
-    if (exportState) {
-      return `Експорт WAV · ${exportState.current} / ${exportState.total}`;
-    }
-    if (modelPhase === "error") {
-      return "Грешка при зареждане на модела";
-    }
-    if (modelPhase === "loading" && modelStatus) {
-      return modelStatus.message;
-    }
-    if (run) {
-      return run.message;
-    }
-    if (sentenceCount > 0) {
-      const label = sentenceCount === 1 ? "изречение" : "изречения";
-      return `${sentenceCount} ${label}`;
-    }
-    return "Готово за слушане";
-  })();
+  const progress = getProgressState(modelPhase, modelStatus, run, exportState);
+  const activeStatus = getActiveStatusText(
+    modelPhase,
+    modelStatus,
+    run,
+    exportState,
+  );
+  const sheetTitle = activeStatus ?? "Настройки";
+  const primary = getPrimaryButtonConfig({
+    modelPhase,
+    modelStatus,
+    controls,
+    sentenceCount,
+    cursorSentenceIndex,
+    onTogglePlay,
+    onRetryInit,
+  });
 
   const canStop =
     controls.isSynthesizing ||
@@ -128,162 +259,51 @@ export function AudioDock({
     settings.speed as (typeof SPEED_PRESETS)[number],
   );
 
-  const stepSpeed = (delta: -1 | 1) => {
-    if (currentSpeedIndex === -1) {
-      onSettingsChange({ speed: 1 });
-      return;
-    }
-    const nextIdx = Math.max(
-      0,
-      Math.min(SPEED_PRESETS.length - 1, currentSpeedIndex + delta),
-    );
-    onSettingsChange({ speed: SPEED_PRESETS[nextIdx] });
-  };
-
-  const renderPrimaryButton = () => {
-    if (modelPhase === "loading") {
-      const pct =
-        modelStatus?.progress !== undefined
-          ? ` ${Math.round(modelStatus.progress * 100)}%`
-          : "";
-      return (
-        <button
-          type="button"
-          className={clsx(styles.primaryBtn, styles.isMuted)}
-          disabled
-        >
-          <Spinner size="1em" />
-          <span>Зареждам{pct}</span>
-        </button>
-      );
-    }
-
-    if (modelPhase === "error") {
-      return (
-        <button
-          type="button"
-          className={clsx(styles.primaryBtn, styles.isDanger)}
-          onClick={onRetryInit}
-        >
-          <RotateCcw size={16} aria-hidden="true" />
-          <span>Опитай отново</span>
-        </button>
-      );
-    }
-
-    if (controls.isStreaming && !controls.isPaused) {
-      return (
-        <button
-          type="button"
-          className={styles.primaryBtn}
-          onClick={onTogglePlay}
-        >
-          <Pause size={16} aria-hidden="true" />
-          <span>Пауза</span>
-        </button>
-      );
-    }
-
-    if (controls.isPaused) {
-      return (
-        <button
-          type="button"
-          className={styles.primaryBtn}
-          onClick={onTogglePlay}
-        >
-          <Play size={16} aria-hidden="true" />
-          <span>Продължи</span>
-        </button>
-      );
-    }
-
-    if (controls.isSynthesizing) {
-      return (
-        <button
-          type="button"
-          className={styles.primaryBtn}
-          onClick={onTogglePlay}
-        >
-          <Spinner size="1em" />
-          <span>Синтезирам…</span>
-        </button>
-      );
-    }
-
-    const label =
-      cursorSentenceIndex !== null && cursorSentenceIndex > 0
-        ? `От №${cursorSentenceIndex + 1}`
-        : "Слушай";
-
-    return (
-      <button
-        type="button"
-        className={styles.primaryBtn}
-        disabled={sentenceCount === 0}
-        onClick={onTogglePlay}
-      >
-        <Play size={16} aria-hidden="true" />
-        <span>{label}</span>
-      </button>
-    );
-  };
-
-  const renderVoiceSwitch = () => (
-    <div className={styles.voiceSwitch} role="group" aria-label="Глас">
-      <button
-        type="button"
-        className={styles.voiceBtn}
-        aria-pressed={settings.voice === "woman"}
-        disabled={singleVoice}
-        onClick={() => {
-          onSettingsChange({ voice: "woman" });
-        }}
-      >
-        Жена
-      </button>
-      <button
-        type="button"
-        className={styles.voiceBtn}
-        aria-pressed={settings.voice === "man"}
-        disabled={singleVoice}
-        onClick={() => {
-          onSettingsChange({ voice: "man" });
-        }}
-      >
-        Мъж
-      </button>
-    </div>
+  const renderVoiceSwitch = (fullWidth: boolean) => (
+    <SegmentedControl
+      aria-label="Глас"
+      value={settings.voice}
+      options={VOICE_OPTIONS}
+      disabled={singleVoice}
+      shape="pill"
+      fullWidth={fullWidth}
+      onChange={(voice) => {
+        onSettingsChange({ voice });
+      }}
+    />
   );
 
   const renderSpeedControls = () => (
     <>
-      <div className={styles.speedHeader}>
-        <button
-          type="button"
-          className={styles.stepBtn}
+      <Flex align="center" justify="between" gap={2}>
+        <Button
+          variant="subtle"
+          size="sm"
+          iconOnly
           aria-label="По-бавно"
           disabled={currentSpeedIndex === 0}
           onClick={() => {
-            stepSpeed(-1);
+            onStepSpeed(-1);
           }}
         >
           <Minus size={14} aria-hidden="true" />
-        </button>
+        </Button>
         <span className={styles.speedReadout}>
           {formatSpeed(settings.speed)}×
         </span>
-        <button
-          type="button"
-          className={styles.stepBtn}
+        <Button
+          variant="subtle"
+          size="sm"
+          iconOnly
           aria-label="По-бързо"
           disabled={currentSpeedIndex === SPEED_PRESETS.length - 1}
           onClick={() => {
-            stepSpeed(1);
+            onStepSpeed(1);
           }}
         >
           <Plus size={14} aria-hidden="true" />
-        </button>
-      </div>
+        </Button>
+      </Flex>
 
       <div
         className={styles.speedGrid}
@@ -291,9 +311,10 @@ export function AudioDock({
         aria-label="Стойности за скорост"
       >
         {SPEED_PRESETS.map((preset) => (
-          <button
+          <Button
             key={preset}
-            type="button"
+            variant="subtle"
+            size="xs"
             className={styles.speedChip}
             aria-pressed={settings.speed === preset}
             onClick={() => {
@@ -301,7 +322,7 @@ export function AudioDock({
             }}
           >
             {formatSpeed(preset)}×
-          </button>
+          </Button>
         ))}
       </div>
     </>
@@ -310,27 +331,29 @@ export function AudioDock({
   const renderExportButton = (fullLabel: boolean) => {
     if (controls.isExporting) {
       return (
-        <button
-          type="button"
-          className={clsx(
-            styles.exportBtn,
-            styles.isExporting,
-            fullLabel && styles.sheetActionBtn,
-          )}
+        <Button
+          variant="danger-subtle"
+          size={fullLabel ? "md" : "sm"}
+          shape="pill"
+          fullWidth={fullLabel}
+          className={clsx(!fullLabel && styles.nowrapBtn)}
           aria-label="Откажи експорта на WAV"
           title="Откажи експорта"
           onClick={onCancelExport}
         >
           <Spinner size="1em" />
           <span>{fullLabel ? "Откажи експорта" : "Отказ"}</span>
-        </button>
+        </Button>
       );
     }
 
     return (
-      <button
-        type="button"
-        className={clsx(styles.exportBtn, fullLabel && styles.sheetActionBtn)}
+      <Button
+        variant="secondary"
+        size={fullLabel ? "md" : "sm"}
+        shape="pill"
+        fullWidth={fullLabel}
+        className={clsx(!fullLabel && styles.nowrapBtn)}
         disabled={!controls.isReady || sentenceCount === 0}
         aria-label="Изтегли аудио като WAV"
         title="Изтегли аудио като WAV"
@@ -338,7 +361,7 @@ export function AudioDock({
       >
         <Download size={15} aria-hidden="true" />
         <span>{fullLabel ? "Изтегли WAV" : "WAV"}</span>
-      </button>
+      </Button>
     );
   };
 
@@ -358,8 +381,11 @@ export function AudioDock({
 
     if (variant === "mobileDock") {
       return (
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          size="md"
+          shape="pill"
+          iconOnly
           className={styles.mobileAwakeBtn}
           aria-pressed={keepAwake.enabled}
           aria-label={ariaLabel}
@@ -367,35 +393,45 @@ export function AudioDock({
           onClick={onToggleKeepAwake}
         >
           <Lightbulb size={16} aria-hidden="true" />
-        </button>
+        </Button>
       );
     }
 
     if (variant === "mobileSheet") {
       return (
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          size="md"
+          fullWidth
           className={styles.sheetToggleBtn}
           aria-pressed={keepAwake.enabled}
           aria-label={ariaLabel}
           title={title}
           onClick={onToggleKeepAwake}
         >
-          <span className={styles.sheetToggleLabel}>
+          <Flex
+            as="span"
+            inline
+            align="center"
+            gap={2}
+            className={styles.sheetToggleLabel}
+          >
             <Lightbulb size={15} aria-hidden="true" />
             <span>Активен екран при слушане</span>
-          </span>
+          </Flex>
           <span className={styles.sheetToggleState}>
             {keepAwake.enabled ? "Вкл." : "Изкл."}
           </span>
-        </button>
+        </Button>
       );
     }
 
     return (
-      <button
-        type="button"
-        className={styles.keepAwakeBtn}
+      <Button
+        variant="secondary"
+        size="sm"
+        shape="pill"
+        className={styles.nowrapBtn}
         aria-pressed={keepAwake.enabled}
         aria-label={ariaLabel}
         title={title}
@@ -403,40 +439,42 @@ export function AudioDock({
       >
         <Lightbulb size={14} aria-hidden="true" />
         <span>Екран</span>
-      </button>
+      </Button>
     );
   };
 
   return (
-    <aside
-      className={styles.dockWrapper}
-      aria-label="Аудио управление"
-    >
+    <aside className={styles.dockWrapper} aria-label="Аудио управление">
       <div className={styles.dock}>
         <div className={styles.razorTrack}>
-          {progressProps.active ? (
-            <progress
-              className={styles.razorProgress}
-              value={progressProps.value}
-              max={progressProps.max}
-              aria-label={progressProps.label}
+          {progress.active ? (
+            <Progress
+              variant="razor"
+              value={progress.value}
+              max={progress.max}
+              aria-label={progress.label}
             />
           ) : (
             <div className={styles.razorIdle} aria-hidden="true" />
           )}
         </div>
 
-        <div className={styles.statusSlot} aria-live="polite">
-          <span className={styles.statusText} title={statusText}>
-            {statusText}
-          </span>
-        </div>
+        {activeStatus ? (
+          <div className={styles.statusSlot} aria-live="polite">
+            <span className={styles.statusText} title={activeStatus}>
+              {activeStatus}
+            </span>
+          </div>
+        ) : null}
 
-        <div className={styles.dockBody}>
-          <div className={styles.transport}>
-            <button
-              type="button"
-              className={styles.iconBtn}
+        <Flex align="center" justify="between" gap={2} className={styles.dockBody}>
+          <Flex align="center" gap={1} className={styles.transport}>
+            <Button
+              variant="ghost"
+              size="md"
+              shape="pill"
+              iconOnly
+              className={styles.transportIcon}
               disabled={!controls.canStepBackward}
               aria-label="Предишно изречение"
               title="Предишно изречение (←)"
@@ -445,13 +483,30 @@ export function AudioDock({
               }}
             >
               <SkipBack size={16} aria-hidden="true" />
-            </button>
+            </Button>
 
-            {renderPrimaryButton()}
+            <Button
+              variant={primary.variant}
+              size="md"
+              shape="pill"
+              isLoading={primary.isLoading}
+              disabled={primary.disabled}
+              className={clsx(
+                styles.primaryBtn,
+                modelPhase === "loading" && styles.isMutedLoading,
+              )}
+              onClick={primary.onClick}
+            >
+              {primary.icon}
+              <span>{primary.label}</span>
+            </Button>
 
-            <button
-              type="button"
-              className={styles.iconBtn}
+            <Button
+              variant="ghost"
+              size="md"
+              shape="pill"
+              iconOnly
+              className={styles.transportIcon}
               disabled={!controls.canStepForward}
               aria-label="Следващо изречение"
               title="Следващо изречение (→)"
@@ -460,95 +515,89 @@ export function AudioDock({
               }}
             >
               <SkipForward size={16} aria-hidden="true" />
-            </button>
+            </Button>
 
-            <button
-              type="button"
-              className={clsx(styles.iconBtn, styles.desktopOnly)}
+            <Button
+              variant="ghost"
+              size="md"
+              shape="pill"
+              iconOnly
+              className={styles.transportIcon}
               disabled={!canStop}
               aria-label="Спри и върни в началото"
               title="Спри и върни в началото"
               onClick={onStop}
             >
               <Square size={14} aria-hidden="true" />
-            </button>
-          </div>
+            </Button>
+          </Flex>
 
-          <div className={styles.settingsCluster}>
-            {renderVoiceSwitch()}
+          <Flex align="center" gap={2} className={styles.settingsCluster}>
+            {renderVoiceSwitch(false)}
 
-            <button
-              type="button"
-              className={styles.speedBtn}
+            <Button
+              variant="secondary"
+              size="sm"
+              shape="pill"
+              className={styles.nowrapBtn}
               popoverTarget={speedPopoverId}
               aria-label={`Скорост на речта: ${formatSpeed(settings.speed)}×`}
               title="Скорост на речта"
             >
               <Gauge size={14} aria-hidden="true" />
-              <span className={styles.tabular}>{formatSpeed(settings.speed)}×</span>
-            </button>
+              <span>{formatSpeed(settings.speed)}×</span>
+            </Button>
 
-            <div
+            <Popover
               id={speedPopoverId}
-              popover="auto"
-              className={styles.speedPopover}
-              role="region"
-              aria-label="Скорост на речта"
+              label="Скорост на речта"
+              placement="top"
+              width="17.5rem"
             >
               {renderSpeedControls()}
-            </div>
+            </Popover>
 
             {renderKeepAwakeButton("desktop")}
 
             {renderExportButton(false)}
-          </div>
+          </Flex>
 
-          <div className={styles.mobileCluster}>
+          <Flex align="center" gap={1} className={styles.mobileCluster}>
             {renderKeepAwakeButton("mobileDock")}
 
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="sm"
+              shape="pill"
               className={styles.mobileOptionsBtn}
               popoverTarget={mobileSheetId}
-              aria-label="Настройки на звука и експорт"
+              aria-label={`Настройки на звука и експорт (${formatSpeed(settings.speed)}×)`}
               title="Настройки на звука и експорт"
             >
               {controls.isExporting ? (
                 <Spinner size="0.9em" />
               ) : (
-                <SlidersHorizontal size={14} aria-hidden="true" />
+                <SlidersHorizontal size={15} aria-hidden="true" />
               )}
-              <span className={styles.tabular}>{formatSpeed(settings.speed)}×</span>
-            </button>
-          </div>
-        </div>
+              <span className={styles.mobileSpeedText}>
+                {formatSpeed(settings.speed)}×
+              </span>
+            </Button>
+          </Flex>
+        </Flex>
       </div>
 
-      <div
+      <Popover
         id={mobileSheetId}
-        popover="auto"
-        className={styles.mobileSheet}
-        role="region"
-        aria-label="Настройки на възпроизвеждането"
+        label="Настройки на възпроизвеждането"
+        title={sheetTitle}
+        titleTooltip={activeStatus ?? undefined}
+        placement="sheet"
+        showClose
       >
-        <div className={styles.sheetHeader}>
-          <span className={styles.sheetStatus} aria-live="polite" title={statusText}>
-            {statusText}
-          </span>
-          <button
-            type="button"
-            className={styles.sheetClose}
-            popoverTarget={mobileSheetId}
-            popoverTargetAction="hide"
-            aria-label="Затвори"
-          >
-            <X size={16} aria-hidden="true" />
-          </button>
-        </div>
-
         <div className={styles.sheetSection}>
           <span className={styles.sheetLabel}>Глас</span>
-          {renderVoiceSwitch()}
+          {renderVoiceSwitch(true)}
         </div>
 
         <div className={styles.sheetSection}>
@@ -563,19 +612,8 @@ export function AudioDock({
           </div>
         ) : null}
 
-        <div className={styles.sheetActions}>
-          <button
-            type="button"
-            className={clsx(styles.exportBtn, styles.sheetActionBtn)}
-            disabled={!canStop}
-            onClick={onStop}
-          >
-            <Square size={14} aria-hidden="true" />
-            <span>Спри и отначало</span>
-          </button>
-          {renderExportButton(true)}
-        </div>
-      </div>
+        {renderExportButton(true)}
+      </Popover>
     </aside>
   );
 }

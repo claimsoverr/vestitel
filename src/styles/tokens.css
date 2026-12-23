@@ -1,14 +1,6 @@
 :root {
   color-scheme: light dark;
 
-  &:has(> head > meta[name="color-scheme"][content="dark"]) {
-    color-scheme: dark;
-  }
-
-  &:has(> head > meta[name="color-scheme"][content="light"]) {
-    color-scheme: light;
-  }
-
   --color-bg: light-dark(#faf8f4, #111314);
   --color-surface: light-dark(#ffffff, #191c1e);
   --color-surface-subtle: light-dark(#f1eee8, #222629);
@@ -64,7 +56,6 @@
   --text-xs: 0.75rem;
   --text-sm: 0.875rem;
   --text-md: 1rem;
-  --text-lg: 1.0625rem;
   --text-reading: clamp(1.0625rem, 1rem + 0.35vi, 1.25rem);
   --leading-reading: 1.7;
   --weight-medium: 500;
@@ -86,16 +77,48 @@
   --radius-xl: 1.125rem;
   --radius-pill: 9999px;
 
-  --shadow-floating: light-dark(
-    0 12px 32px -12px rgb(24 25 24 / 0.14),
-    0 14px 36px -12px rgb(0 0 0 / 0.55)
-  );
+  --shadow-floating: 0 12px 32px -12px
+    light-dark(rgb(24 25 24 / 0.14), rgb(0 0 0 / 0.55));
 
   --duration-fast: 150ms;
   --easing-standard: cubic-bezier(0.2, 0, 0, 1);
 
+  --control-xs: 1.75rem;
+  --control-sm: 2.125rem;
+  --control-md: 2.5rem;
+  --control-icon-xs: 1.5rem;
+  --control-icon-sm: 2rem;
+  --control-icon-md: 2.25rem;
+  --studio-header-height: calc(3.875rem + env(safe-area-inset-top, 0px));
+
   --container-max: 48rem;
   --reading-measure: 65ch;
+
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
+
+  &:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
+  }
+}
+
+@media (pointer: coarse) {
+  :root {
+    --control-xs: 2.25rem;
+    --control-sm: 2.75rem;
+    --control-md: 2.875rem;
+    --control-icon-xs: 2.25rem;
+    --control-icon-sm: 2.5rem;
+    --control-icon-md: 2.75rem;
+    --studio-header-height: calc(4.375rem + env(safe-area-inset-top, 0px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+  }
 }
 
 :root[data-reading-font="serif"] {

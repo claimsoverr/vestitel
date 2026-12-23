@@ -28,6 +28,12 @@ export class WakeLockController {
   }
 
   setDesired(nextDesired: boolean): void {
+    if (
+      this.desired === nextDesired &&
+      (!nextDesired || this.isActive || this.requesting)
+    ) {
+      return;
+    }
     this.desired = nextDesired;
     if (nextDesired) {
       void this.acquire();

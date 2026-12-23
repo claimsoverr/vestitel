@@ -67,6 +67,10 @@ export class StreamPlayer {
     return this.streaming || this.activeSources.size > 0;
   }
 
+  get hasQueuedAudio(): boolean {
+    return this.activeSources.size > 0;
+  }
+
   get isPaused(): boolean {
     return this.paused;
   }
@@ -116,7 +120,7 @@ export class StreamPlayer {
 
     const ctx = this.ensureContext();
     const buffer = ctx.createBuffer(1, pcm.length, sampleRate);
-    buffer.copyToChannel(new Float32Array(pcm), 0);
+    buffer.getChannelData(0).set(pcm);
 
     const source = ctx.createBufferSource();
     source.buffer = buffer;

@@ -5,6 +5,7 @@ import type { ProgressProps } from "./Progress.types";
 export function Progress({
   value,
   max = 1,
+  variant = "default",
   className,
   ...rest
 }: ProgressProps) {
@@ -16,7 +17,11 @@ export function Progress({
 
   return (
     <progress
-      className={clsx(styles.progress, className)}
+      className={clsx(
+        styles.progress,
+        variant === "razor" && styles.razor,
+        className,
+      )}
       max={safeMax}
       {...(clampedValue !== undefined ? { value: clampedValue } : {})}
       {...rest}

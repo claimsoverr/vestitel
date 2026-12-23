@@ -91,7 +91,7 @@ async function fetchBytes(
   if (!response.ok) {
     throw new Error(`HTTP ${response.status} при зареждане на ${relativePath}`);
   }
-  if (!response.body) {
+  if (!response.body || !onProgress) {
     const buffer = new Uint8Array(await response.arrayBuffer());
     if (onProgress) {
       onProgress(buffer.length);
@@ -156,6 +156,36 @@ async function initModels(
 
   emit({ type: 'status', message: 'Зареждам речниците…', progress: 0.05 });
 
+  const totalModelBytes = MODEL_PATHS.textExpectedBytes + MODEL_PATHS.decoderExpectedBytes;
+  let loadedTextBytes = 0;
+  let loadedDecoderBytes = 0;
+  let dictionariesReady = false;
+
+  const reportModelProgress = (): void => {
+    const ratio = Math.min(1, (loadedTextBytes + loadedDecoderBytes) / totalModelBytes);
+    emit({
+      type: 'status',
+      message: 'Зареждам гласовия модел…',
+      progress: 0.1 + ratio * 0.8,
+    });
+  };
+
+  const modelDownloads = Promise.all([
+    fetchBytes(MODEL_PATHS.text, (loaded) => {
+      loadedTextBytes = loaded;
+      if (dictionariesReady) {
+        reportModelProgress();
+      }
+    }),
+    fetchBytes(MODEL_PATHS.decoder, (loaded) => {
+      loadedDecoderBytes = loaded;
+      if (dictionariesReady) {
+        reportModelProgress();
+      }
+    }),
+    fetchJson<VoiceId[]>(MODEL_PATHS.voices),
+  ]);
+
   const [numStressBytes, acronymsBytes, enBgGzBytes, vocabBytes, symbolsJson] =
     await Promise.all([
       fetchBytes('g2p/num_stress.json'),
@@ -195,30 +225,10 @@ async function initModels(
   });
   g2p.textToIpa('Проба.');
 
-  const totalModelBytes = MODEL_PATHS.textExpectedBytes + MODEL_PATHS.decoderExpectedBytes;
-  let loadedTextBytes = 0;
-  let loadedDecoderBytes = 0;
+  dictionariesReady = true;
+  reportModelProgress();
 
-  const reportModelProgress = (): void => {
-    const ratio = Math.min(1, (loadedTextBytes + loadedDecoderBytes) / totalModelBytes);
-    emit({
-      type: 'status',
-      message: 'Зареждам гласовия модел…',
-      progress: 0.1 + ratio * 0.8,
-    });
-  };
-
-  const [textModelBytes, decoderModelBytes, voicesJson] = await Promise.all([
-    fetchBytes(MODEL_PATHS.text, (loaded) => {
-      loadedTextBytes = loaded;
-      reportModelProgress();
-    }),
-    fetchBytes(MODEL_PATHS.decoder, (loaded) => {
-      loadedDecoderBytes = loaded;
-      reportModelProgress();
-    }),
-    fetchJson<VoiceId[]>(MODEL_PATHS.voices),
-  ]);
+  const [textModelBytes, decoderModelBytes, voicesJson] = await modelDownloads;
 
   emit({ type: 'status', message: 'Подготвям ONNX сесиите…', progress: 0.94 });
 
@@ -260,6 +270,8 @@ async function ensureStressModel(): Promise<void> {
     const meta = manifest.small;
     const loadedPerPart = new Array<number>(meta.parts).fill(0);
     const parts = new Array<Uint8Array>(meta.parts);
+    const mb = Math.round(meta.bytes / 1e6);
+    let totalLoaded = 0;
 
     for (let i = 0; i < meta.parts; i += 4) {
       const batchSize = Math.min(4, meta.parts - i);
@@ -269,13 +281,9 @@ async function ensureStressModel(): Promise<void> {
           const padded = String(partIndex).padStart(2, '0');
           const partPath = `stress/small.onnx.part${padded}`;
           parts[partIndex] = await fetchBytes(partPath, (loaded) => {
+            totalLoaded += loaded - loadedPerPart[partIndex];
             loadedPerPart[partIndex] = loaded;
-            let totalLoaded = 0;
-            for (const count of loadedPerPart) {
-              totalLoaded += count;
-            }
             const progress = Math.min(0.95, totalLoaded / meta.bytes);
-            const mb = Math.round(meta.bytes / 1e6);
             emit({
               type: 'status',
               message: `Зареждам модела за ударения (${mb} MB)…`,
@@ -379,6 +387,18 @@ async function applyNeuralStress(text: string): Promise<string> {
   return stressEngine.finish(state, predictions).text;
 }
 
+function roundHalfToEven(value: number): number {
+  const floored = Math.floor(value);
+  const frac = value - floored;
+  if (frac > 0.5) {
+    return floored + 1;
+  }
+  if (frac < 0.5 || floored % 2 === 0) {
+    return floored;
+  }
+  return floored + 1;
+}
+
 function computeFrames(ids: number[], durations: Float32Array, speed: number): number[] {
   const length = ids.length;
   const frames = new Array<number>(length);
@@ -387,20 +407,7 @@ function computeFrames(ids: number[], durations: Float32Array, speed: number): n
 
   for (let i = 0; i < length; i++) {
     cumulative += durations[i] / speed;
-    const floored = Math.floor(cumulative);
-    const frac = cumulative - floored;
-    let rounded: number;
-
-    if (frac > 0.5) {
-      rounded = floored + 1;
-    } else if (frac < 0.5) {
-      rounded = floored;
-    } else if (floored % 2 === 0) {
-      rounded = floored;
-    } else {
-      rounded = floored + 1;
-    }
-
+    const rounded = roundHalfToEven(cumulative);
     frames[i] = Math.max(1, rounded - previous);
     previous = rounded;
   }

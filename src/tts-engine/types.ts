@@ -37,6 +37,7 @@ export interface ReaderSentence {
 export interface ParsedDocument {
   sentences: ReaderSentence[];
   paragraphCount: number;
+  hasVoiceTags: boolean;
 }
 
 export interface SynthesizeOptions {

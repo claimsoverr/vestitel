@@ -5,6 +5,7 @@ import {
   Info,
   XCircle,
 } from "lucide-react";
+import { Flex } from "../Flex";
 import styles from "./Alert.module.css";
 import type { AlertProps, AlertVariant } from "./Alert.types";
 
@@ -12,9 +13,10 @@ const VARIANT_CLASSES: Record<Exclude<AlertVariant, "info">, string> = {
   success: styles.success,
   warning: styles.warning,
   danger: styles.danger,
+  accent: styles.accent,
 };
 
-function AlertIcon({ variant }: { variant: AlertVariant }) {
+function DefaultAlertIcon({ variant }: { variant: AlertVariant }) {
   const iconProps = {
     "aria-hidden": true as const,
     size: 18,
@@ -31,7 +33,8 @@ function AlertIcon({ variant }: { variant: AlertVariant }) {
     case "danger": {
       return <XCircle {...iconProps} />;
     }
-    case "info": {
+    case "info":
+    case "accent": {
       return <Info {...iconProps} />;
     }
   }
@@ -39,22 +42,39 @@ function AlertIcon({ variant }: { variant: AlertVariant }) {
 
 export function Alert({
   variant = "info",
+  compact = false,
+  icon,
+  action,
   className,
   children,
   ...rest
 }: AlertProps) {
   return (
-    <div
+    <Flex
       role={variant === "danger" ? "alert" : "status"}
+      align={compact ? "center" : "start"}
+      justify="between"
+      wrap
+      gap={compact ? 2 : 3}
       className={clsx(
         styles.alert,
         variant !== "info" && VARIANT_CLASSES[variant],
+        compact && styles.compact,
         className,
       )}
       {...rest}
     >
-      <AlertIcon variant={variant} />
-      <div className={styles.content}>{children}</div>
-    </div>
+      <Flex
+        align={compact ? "center" : "start"}
+        gap={compact ? 2 : 3}
+        className={styles.body}
+      >
+        <span className={styles.iconWrap} aria-hidden="true">
+          {icon ?? <DefaultAlertIcon variant={variant} />}
+        </span>
+        <div className={styles.content}>{children}</div>
+      </Flex>
+      {action ? <div className={styles.action}>{action}</div> : null}
+    </Flex>
   );
 }

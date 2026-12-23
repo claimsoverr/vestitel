@@ -6,15 +6,11 @@ export interface NotifyOptions {
 }
 
 export interface NotificationContextValue {
-  notify: (tone: ToastTone, message: string, options?: NotifyOptions) => void;
-  notifySuccess: (message: string, options?: NotifyOptions) => void;
-  notifyError: (message: string, options?: NotifyOptions) => void;
-  notifyInfo: (message: string, options?: NotifyOptions) => void;
+  notify: (tone: ToastTone, message: string, options?: NotifyOptions) => string;
+  notifySuccess: (message: string, options?: NotifyOptions) => string;
+  notifyError: (message: string, options?: NotifyOptions) => string;
+  notifyInfo: (message: string, options?: NotifyOptions) => string;
   dismiss: (id: string) => void;
-}
-
-export interface ToastHostContextValue {
-  registerHost: (host: HTMLElement) => () => void;
 }
 
 export interface NotificationProviderProps {

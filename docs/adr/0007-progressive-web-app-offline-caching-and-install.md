@@ -29,6 +29,7 @@ Precaching all ~46 MB during Service Worker install would slow initial installat
 4. **Update & install UX (`src/hooks/usePwa.ts`, `src/App.tsx`, `src/components/StudioHeader/`):**
    - Surface available updates via a slim, non-dismissible static banner rendered below `StudioHeader` (`"Налична е нова версия."` + `"Обнови"` button calling `updateServiceWorker(true)`), rather than a dismissible toast, so installed standalone PWA users (who have no browser reload button) are never stranded with a waiting Service Worker.
    - Surface installation only when `beforeinstallprompt` fires as a conditional `"Инсталирай приложението"` button inside the existing `"Изглед"` popover, keeping the header bar uncluttered.
+   - Surface device-offline state (`navigator.onLine` / `online` / `offline` events) with a transient auto-dismissing info toast (`"Няма интернет връзка — работите офлайн."`) paired with a subtle amber studio indicator in `StudioHeader` (a cutout LED dot on the app logo corner and a `2px` header bottom hairline, adding zero layout space).
 5. **Scope boundary:** Keep this change strictly to core PWA (manifest, icons, offline caching, static update banner, and install action). Web Share Target, File Handling, and draft text persistence remain out of scope for now.
 
 ## Consequences

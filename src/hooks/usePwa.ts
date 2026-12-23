@@ -17,10 +17,17 @@ export interface PwaState {
   updateApp: () => Promise<void>;
   canInstall: boolean;
   promptInstall: () => Promise<void>;
+  isOffline: boolean;
 }
 
 export function usePwa(): PwaState {
   const [needRefresh, setNeedRefresh] = useState(false);
+  const [isOffline, setIsOffline] = useState<boolean>(() => {
+    if (typeof navigator === "undefined") {
+      return false;
+    }
+    return !navigator.onLine;
+  });
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
@@ -62,6 +69,22 @@ export function usePwa(): PwaState {
     document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleOffline = () => {
+      setIsOffline(true);
+    };
+    const handleOnline = () => {
+      setIsOffline(false);
+    };
+
+    window.addEventListener("offline", handleOffline);
+    window.addEventListener("online", handleOnline);
+    return () => {
+      window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("online", handleOnline);
     };
   }, []);
 
@@ -148,5 +171,6 @@ export function usePwa(): PwaState {
     updateApp,
     canInstall: deferredPrompt !== null,
     promptInstall,
+    isOffline,
   };
 }

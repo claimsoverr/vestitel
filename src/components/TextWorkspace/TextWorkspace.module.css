@@ -2,19 +2,138 @@
   .canvas {
     container-type: inline-size;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-3);
     max-inline-size: var(--reading-measure);
     inline-size: 100%;
+    min-inline-size: 0;
     margin-inline: auto;
   }
 
-  .toolbar {
+  .editorChrome {
+    position: sticky;
+    inset-block-start: var(--studio-header-height, 3.875rem);
+    z-index: 9;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-inline-size: 0;
+    overflow-x: clip;
+    background-color: var(--color-bg);
+    border-block-end: 1px solid var(--color-border-subtle);
+
+    &:has(.markupPanel) {
+      border-block-end-color: var(--color-border);
+    }
+  }
+
+  .editorBar {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding-block: var(--space-2);
+    min-inline-size: 0;
+  }
+
+  .markupToggleBtn {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-block-size: 2rem;
+    padding-block: var(--space-1);
+    padding-inline: var(--space-2);
+    border-radius: var(--radius-sm);
+    border: 1px solid transparent;
+    background-color: transparent;
+    color: var(--color-text-muted);
+    font: inherit;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    white-space: nowrap;
+    cursor: pointer;
+
+    @media (pointer: coarse) {
+      min-block-size: 2.75rem;
+      padding-inline: var(--space-3);
+    }
+
+    @container (inline-size < 28rem) {
+      padding-inline: var(--space-2);
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      transition:
+        background-color var(--duration-fast) var(--easing-standard),
+        color var(--duration-fast) var(--easing-standard),
+        border-color var(--duration-fast) var(--easing-standard);
+    }
+
+    @media (hover: hover) {
+      &:hover {
+        background-color: var(--color-surface-subtle);
+        color: var(--color-text);
+      }
+    }
+
+    &[aria-expanded="true"] {
+      background-color: var(--color-accent-subtle);
+      color: var(--color-accent);
+      border-color: color-mix(in srgb, var(--color-accent) 30%, transparent);
+
+      & .chevron {
+        rotate: 180deg;
+      }
+    }
+  }
+
+  .chevron {
+    flex-shrink: 0;
+
+    @media (prefers-reduced-motion: no-preference) {
+      transition: rotate var(--duration-fast) var(--easing-standard);
+    }
+  }
+
+  .cueDot {
+    inline-size: 0.375rem;
+    block-size: 0.375rem;
+    border-radius: var(--radius-pill);
+    background-color: var(--color-accent);
+    flex-shrink: 0;
+  }
+
+  .markupPanel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3);
+    margin-block-end: var(--space-2);
+    background-color: var(--color-surface-subtle);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-floating);
+    min-inline-size: 0;
+
+    & .toolBtn:not([aria-pressed="true"]),
+    & .helpBtn {
+      color: var(--color-text);
+
+      @media (hover: hover) {
+        &:hover {
+          background-color: color-mix(in srgb, var(--color-text) 8%, transparent);
+        }
+      }
+    }
+  }
+
+  .markupToolbar {
     display: flex;
     flex-wrap: nowrap;
     align-items: center;
     gap: var(--space-1);
-    padding-block: var(--space-2);
-    border-block-end: 1px solid var(--color-border-subtle);
+    min-inline-size: 0;
   }
 
   .toolbarScroll {
@@ -91,6 +210,10 @@
     }
   }
 
+  .helpBtn {
+    position: relative;
+  }
+
   .helpLabel {
     @container (inline-size < 30rem) {
       position: absolute;
@@ -126,10 +249,18 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    padding-block: var(--space-1);
+    min-inline-size: 0;
+    min-block-size: 2.75rem;
+    padding-block: var(--space-2) var(--space-1);
+    padding-inline: var(--space-2);
+    border-block-start: 1px solid var(--color-border);
     overflow-x: auto;
     scrollbar-width: none;
     white-space: nowrap;
+
+    @media (pointer: coarse) {
+      min-block-size: 3.5rem;
+    }
 
     &::-webkit-scrollbar {
       display: none;
@@ -138,17 +269,23 @@
 
   .stressLabel {
     font-size: var(--text-xs);
+    color: var(--color-text);
+    font-weight: var(--weight-semibold);
+    flex-shrink: 0;
+  }
+
+  .stressHint {
+    font-size: var(--text-xs);
     color: var(--color-text-muted);
-    font-weight: var(--weight-medium);
   }
 
   .wordChips {
     display: inline-flex;
-    align-items: baseline;
+    align-items: center;
     gap: 1px;
     padding: 2px var(--space-2);
     border-radius: var(--radius-md);
-    background-color: var(--color-surface-subtle);
+    background-color: var(--color-surface);
     border: 1px solid var(--color-border);
   }
 
@@ -156,10 +293,14 @@
     font-size: var(--text-sm);
     color: var(--color-text-muted);
     padding-inline: 1px;
+    line-height: 1;
   }
 
   .vowelChip {
     appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     min-inline-size: 1.5rem;
     min-block-size: 1.625rem;
     padding: 0 var(--space-1);
@@ -170,6 +311,7 @@
     font: inherit;
     font-size: var(--text-sm);
     font-weight: var(--weight-semibold);
+    line-height: 1;
     cursor: pointer;
 
     @media (pointer: coarse) {
@@ -179,7 +321,7 @@
 
     @media (hover: hover) {
       &:hover {
-        background-color: var(--color-surface);
+        background-color: var(--color-surface-subtle);
         border-color: var(--color-accent);
       }
     }

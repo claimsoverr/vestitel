@@ -10,12 +10,14 @@ import {
 } from "react";
 import { clsx } from "clsx";
 import {
+  ChevronDown,
   ClipboardPaste,
   HelpCircle,
   Languages,
   Pencil,
   Sparkles,
   Trash2,
+  Type,
   UserRound,
   X,
 } from "lucide-react";
@@ -78,6 +80,7 @@ export function TextWorkspace({
 }: TextWorkspaceProps) {
   const textareaId = useId();
   const helpPopoverId = useId();
+  const markupPanelId = useId();
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const localTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const pendingSelectionRef = useRef<{ start: number; end: number } | null>(
@@ -86,6 +89,7 @@ export function TextWorkspace({
   const lastSelectionSeqRef = useRef<number>(0);
   const sentenceElsRef = useRef<Map<number, HTMLSpanElement>>(new Map());
   const lastScrolledSeqRef = useRef(0);
+  const [isMarkupOpen, setIsMarkupOpen] = useState(false);
   const [caret, setCaret] = useState<{ start: number; end: number }>({
     start: 0,
     end: 0,
@@ -181,7 +185,7 @@ export function TextWorkspace({
   }, [mode, pendingEditorSelection]);
 
   useEffect(() => {
-    if (mode !== "edit") {
+    if (mode !== "edit" || !isMarkupOpen) {
       return;
     }
     const bar = toolbarRef.current;
@@ -251,7 +255,7 @@ export function TextWorkspace({
       bar.removeEventListener("focusin", handleFocusIn);
       bar.removeEventListener("keydown", handleKeyDown);
     };
-  }, [mode, hasLatinSelection, text.length]);
+  }, [mode, isMarkupOpen, hasLatinSelection]);
 
   useEffect(() => {
     if (mode !== "reader" || !activeSentence) {
@@ -408,6 +412,24 @@ export function TextWorkspace({
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       onSynthesize();
+      return;
+    }
+    if (
+      event.key === "Escape" &&
+      isMarkupOpen &&
+      !document.querySelector(":popover-open")
+    ) {
+      setIsMarkupOpen(false);
+    }
+  };
+
+  const handleEditorChromeKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (
+      event.key === "Escape" &&
+      isMarkupOpen &&
+      !document.querySelector(":popover-open")
+    ) {
+      setIsMarkupOpen(false);
     }
   };
 
@@ -421,7 +443,7 @@ export function TextWorkspace({
       end: result.nextCursor,
     };
     onTextChange(result.nextText);
-    el?.focus();
+    el?.focus({ preventScroll: true });
   };
 
   const handleToggleEnglish = () => {
@@ -434,7 +456,7 @@ export function TextWorkspace({
       end: result.selEnd,
     };
     onTextChange(result.nextText);
-    el?.focus();
+    el?.focus({ preventScroll: true });
   };
 
   const handleToggleVowel = (unitIndex: number) => {
@@ -447,7 +469,7 @@ export function TextWorkspace({
       end: result.nextCursor,
     };
     onTextChange(result.nextText);
-    localTextareaRef.current?.focus();
+    localTextareaRef.current?.focus({ preventScroll: true });
   };
 
   const handlePasteClipboard = async () => {
@@ -504,90 +526,180 @@ export function TextWorkspace({
       {mode === "edit" ? (
         <>
           <div
-            ref={toolbarRef}
-            className={styles.toolbar}
-            role="toolbar"
-            aria-label="Инструменти за форматиране"
-            aria-controls={textareaId}
+            className={styles.editorChrome}
+            onKeyDown={handleEditorChromeKeyDown}
           >
-            <div className={styles.toolbarScroll}>
-              <div className={styles.toolGroup} role="group" aria-label="Смяна на глас">
-                <button
-                  type="button"
-                  className={styles.toolBtn}
-                  title="Вмъкни маркер за женски глас"
-                  onMouseDown={(event) => {
-                    event.preventDefault();
-                  }}
-                  onClick={() => {
-                    handleInsertSpeaker("[жена]");
-                  }}
-                >
-                  <UserRound size={14} aria-hidden="true" />
-                  <span>+ Жена</span>
-                </button>
-                <button
-                  type="button"
-                  className={styles.toolBtn}
-                  title="Вмъкни маркер за мъжки глас"
-                  onMouseDown={(event) => {
-                    event.preventDefault();
-                  }}
-                  onClick={() => {
-                    handleInsertSpeaker("[мъж]");
-                  }}
-                >
-                  <UserRound size={14} aria-hidden="true" />
-                  <span>+ Мъж</span>
-                </button>
-                {hasLatinSelection ? (
-                  <button
-                    type="button"
-                    className={styles.toolBtn}
-                    aria-pressed={isEnWrapped}
-                    title="Пропусни българската нормализация за избрания английски текст"
-                    onMouseDown={(event) => {
-                      event.preventDefault();
-                    }}
-                    onClick={handleToggleEnglish}
-                  >
-                    <Languages size={14} aria-hidden="true" />
-                    <span>{isEnWrapped ? "Премахни [en]" : "Английско четене"}</span>
-                  </button>
-                ) : null}
-              </div>
-
-              <span
-                className={styles.separator}
-                role="separator"
-                aria-orientation="vertical"
-              />
-
+            <div className={styles.editorBar}>
               <button
                 type="button"
-                className={styles.helpBtn}
-                popoverTarget={helpPopoverId}
-                aria-label="Помощ за ударение и маркери"
-                title="Ударение и маркери"
-              >
-                <HelpCircle size={14} aria-hidden="true" />
-                <span className={styles.helpLabel}>Ударение и маркери</span>
-              </button>
-            </div>
-
-            {!isEmpty ? (
-              <button
-                type="button"
-                className={clsx(styles.toolBtn, styles.clearBtn)}
-                aria-label="Изчисти текста"
-                title="Изчисти текста"
+                className={styles.markupToggleBtn}
+                aria-expanded={isMarkupOpen}
+                aria-controls={markupPanelId}
+                title={
+                  hasLatinSelection && !isMarkupOpen
+                    ? "Отвори инструментите за маркиране (избран е латински текст)"
+                    : "Ударение и гласови маркери"
+                }
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                }}
                 onClick={() => {
-                  onClearWithUndo(text);
+                  setIsMarkupOpen((prev) => !prev);
                 }}
               >
-                <Trash2 size={14} aria-hidden="true" />
-                <span>Изчисти</span>
+                <Type size={14} aria-hidden="true" />
+                <span>Ударение и гласове</span>
+                {!isMarkupOpen && hasLatinSelection ? (
+                  <span className={styles.cueDot} aria-hidden="true" />
+                ) : null}
+                <ChevronDown
+                  size={14}
+                  className={styles.chevron}
+                  aria-hidden="true"
+                />
               </button>
+
+              {!isEmpty ? (
+                <button
+                  type="button"
+                  className={clsx(styles.toolBtn, styles.clearBtn)}
+                  aria-label="Изчисти текста"
+                  title="Изчисти текста"
+                  onClick={() => {
+                    onClearWithUndo(text);
+                  }}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                  <span>Изчисти</span>
+                </button>
+              ) : null}
+            </div>
+
+            {isMarkupOpen ? (
+              <div id={markupPanelId} className={styles.markupPanel}>
+                <div
+                  ref={toolbarRef}
+                  className={styles.markupToolbar}
+                  role="toolbar"
+                  aria-label="Инструменти за маркиране"
+                  aria-controls={textareaId}
+                >
+                  <div className={styles.toolbarScroll}>
+                    <div
+                      className={styles.toolGroup}
+                      role="group"
+                      aria-label="Смяна на глас"
+                    >
+                      <button
+                        type="button"
+                        className={styles.toolBtn}
+                        title="Вмъкни маркер за женски глас"
+                        onMouseDown={(event) => {
+                          event.preventDefault();
+                        }}
+                        onClick={() => {
+                          handleInsertSpeaker("[жена]");
+                        }}
+                      >
+                        <UserRound size={14} aria-hidden="true" />
+                        <span>+ Жена</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.toolBtn}
+                        title="Вмъкни маркер за мъжки глас"
+                        onMouseDown={(event) => {
+                          event.preventDefault();
+                        }}
+                        onClick={() => {
+                          handleInsertSpeaker("[мъж]");
+                        }}
+                      >
+                        <UserRound size={14} aria-hidden="true" />
+                        <span>+ Мъж</span>
+                      </button>
+                      {hasLatinSelection ? (
+                        <button
+                          type="button"
+                          className={styles.toolBtn}
+                          aria-pressed={isEnWrapped}
+                          title="Пропусни българската нормализация за избрания английски текст"
+                          onMouseDown={(event) => {
+                            event.preventDefault();
+                          }}
+                          onClick={handleToggleEnglish}
+                        >
+                          <Languages size={14} aria-hidden="true" />
+                          <span>
+                            {isEnWrapped ? "Премахни [en]" : "Английско четене"}
+                          </span>
+                        </button>
+                      ) : null}
+                    </div>
+
+                    <span
+                      className={styles.separator}
+                      role="separator"
+                      aria-orientation="vertical"
+                    />
+
+                    <button
+                      type="button"
+                      className={styles.helpBtn}
+                      popoverTarget={helpPopoverId}
+                      aria-label="Помощ за ударение и маркери"
+                      title="Справочник за маркери"
+                    >
+                      <HelpCircle size={14} aria-hidden="true" />
+                      <span className={styles.helpLabel}>Помощ</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div
+                  className={styles.stressBar}
+                  role="group"
+                  aria-label="Ударение на избраната дума"
+                >
+                  <span className={styles.stressLabel}>Ударение:</span>
+                  {activeWord ? (
+                    <span className={styles.wordChips}>
+                      {activeWord.units.map((unit, idx) =>
+                        unit.isVowel ? (
+                          <button
+                            key={`${activeWord.wordStart}-${idx}`}
+                            type="button"
+                            className={styles.vowelChip}
+                            aria-pressed={unit.isStressed}
+                            aria-label={`Ударение на „${unit.char}“`}
+                            onMouseDown={(event) => {
+                              event.preventDefault();
+                            }}
+                            onClick={() => {
+                              handleToggleVowel(idx);
+                            }}
+                          >
+                            {unit.char}
+                            {unit.isStressed ? "\u0301" : ""}
+                          </button>
+                        ) : (
+                          <span
+                            key={`${activeWord.wordStart}-${idx}`}
+                            className={styles.consonantChar}
+                            aria-hidden="true"
+                          >
+                            {unit.char}
+                          </span>
+                        ),
+                      )}
+                    </span>
+                  ) : (
+                    <span className={styles.stressHint}>
+                      Поставете курсора в дума нуждаеща се от ударение
+                    </span>
+                  )}
+                </div>
+              </div>
             ) : null}
           </div>
 
@@ -630,46 +742,6 @@ export function TextWorkspace({
               </li>
             </ul>
           </div>
-
-          {activeWord ? (
-            <div
-              className={styles.stressBar}
-              role="group"
-              aria-label="Ударение на избраната дума"
-            >
-              <span className={styles.stressLabel}>Ударение:</span>
-              <span className={styles.wordChips}>
-                {activeWord.units.map((unit, idx) =>
-                  unit.isVowel ? (
-                    <button
-                      key={`${activeWord.wordStart}-${idx}`}
-                      type="button"
-                      className={styles.vowelChip}
-                      aria-pressed={unit.isStressed}
-                      aria-label={`Ударение на „${unit.char}“`}
-                      onMouseDown={(event) => {
-                        event.preventDefault();
-                      }}
-                      onClick={() => {
-                        handleToggleVowel(idx);
-                      }}
-                    >
-                      {unit.char}
-                      {unit.isStressed ? "\u0301" : ""}
-                    </button>
-                  ) : (
-                    <span
-                      key={`${activeWord.wordStart}-${idx}`}
-                      className={styles.consonantChar}
-                      aria-hidden="true"
-                    >
-                      {unit.char}
-                    </span>
-                  ),
-                )}
-              </span>
-            </div>
-          ) : null}
 
           <textarea
             id={textareaId}

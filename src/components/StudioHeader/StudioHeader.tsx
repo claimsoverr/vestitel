@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { clsx } from "clsx";
 import { BookOpen, Download, Monitor, Moon, Pencil, SlidersHorizontal, Sun } from "lucide-react";
 import styles from "./StudioHeader.module.css";
 import type { StudioHeaderProps } from "./StudioHeader.types";
@@ -93,11 +94,40 @@ export function StudioHeader({
   onModeChange,
   canInstall = false,
   onInstall,
+  isOffline = false,
 }: StudioHeaderProps) {
   const appearancePopoverId = useId();
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const headerRef = useRef<HTMLElement | null>(null);
   const [theme, setTheme] = useState<ThemePreference>(readInitialTheme);
   const [readingFont, setReadingFont] = useState<ReadingFont>(readInitialFont);
+
+  useLayoutEffect(() => {
+    const el = headerRef.current;
+    if (!el) {
+      return;
+    }
+
+    const syncHeight = () => {
+      const height = el.getBoundingClientRect().height;
+      document.documentElement.style.setProperty(
+        "--studio-header-height",
+        `${height}px`,
+      );
+    };
+
+    syncHeight();
+
+    if (typeof ResizeObserver === "undefined") {
+      return;
+    }
+
+    const observer = new ResizeObserver(syncHeight);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
@@ -156,21 +186,36 @@ export function StudioHeader({
   };
 
   return (
-    <header className={styles.header}>
+    <header
+      ref={headerRef}
+      className={clsx(styles.header, isOffline && styles.isOffline)}
+    >
       <div className={styles.brand}>
-        <svg
-          className={styles.logo}
-          viewBox="0 0 32 32"
-          aria-hidden="true"
-          width="28"
-          height="28"
+        <span
+          className={styles.logoWrap}
+          title={isOffline ? "Работите офлайн" : undefined}
         >
-          <rect width="32" height="32" rx="8" fill="currentColor" />
-          <rect x="7" y="12" width="3" height="8" rx="1.5" fill="var(--color-accent-contrast)" />
-          <rect x="12.5" y="8" width="3" height="16" rx="1.5" fill="var(--color-accent-contrast)" />
-          <rect x="18" y="10" width="3" height="12" rx="1.5" fill="var(--color-accent-contrast)" />
-          <rect x="23.5" y="13" width="2.5" height="6" rx="1.25" fill="var(--color-accent-contrast)" />
-        </svg>
+          <svg
+            className={styles.logo}
+            viewBox="0 0 32 32"
+            aria-hidden="true"
+            width="28"
+            height="28"
+          >
+            <rect width="32" height="32" rx="8" fill="currentColor" />
+            <rect x="7" y="12" width="3" height="8" rx="1.5" fill="var(--color-accent-contrast)" />
+            <rect x="12.5" y="8" width="3" height="16" rx="1.5" fill="var(--color-accent-contrast)" />
+            <rect x="18" y="10" width="3" height="12" rx="1.5" fill="var(--color-accent-contrast)" />
+            <rect x="23.5" y="13" width="2.5" height="6" rx="1.25" fill="var(--color-accent-contrast)" />
+          </svg>
+          {isOffline ? (
+            <span
+              className={styles.offlineDot}
+              role="status"
+              aria-label="Работите офлайн"
+            />
+          ) : null}
+        </span>
         <h1 className={styles.title}>Вестител</h1>
       </div>
 

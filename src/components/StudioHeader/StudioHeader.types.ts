@@ -6,4 +6,5 @@ export interface StudioHeaderProps {
   onModeChange: (mode: UiMode) => void;
   canInstall?: boolean;
   onInstall?: () => void;
+  isOffline?: boolean;
 }

@@ -30,12 +30,26 @@ function transitionMode(action: () => void, afterFocus: () => void): void {
 
 export function App() {
   const { snapshot, session } = useTtsSession();
-  const { needRefresh, updateApp, canInstall, promptInstall } = usePwa();
+  const { needRefresh, updateApp, canInstall, promptInstall, isOffline } =
+    usePwa();
   const { notifyError, notifyInfo, notifySuccess } = useNotifications();
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const readerRegionRef = useRef<HTMLDivElement | null>(null);
   const lastErrorIdRef = useRef<number | null>(null);
+  const hasNotifiedOfflineRef = useRef(false);
   const [isUpdating, setIsUpdating] = useState(false);
+
+  useEffect(() => {
+    if (!isOffline) {
+      hasNotifiedOfflineRef.current = false;
+      return;
+    }
+    if (hasNotifiedOfflineRef.current) {
+      return;
+    }
+    hasNotifiedOfflineRef.current = true;
+    notifyInfo("Няма интернет връзка — работите офлайн.");
+  }, [isOffline, notifyInfo]);
 
   const handleUpdateApp = () => {
     if (isUpdating) {
@@ -165,6 +179,7 @@ export function App() {
         onInstall={() => {
           void promptInstall();
         }}
+        isOffline={isOffline}
       />
 
       {needRefresh ? (
